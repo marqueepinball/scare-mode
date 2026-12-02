@@ -11,6 +11,7 @@
 
 <div class="card">
   <span class="pill" id="tvPill"><i class="dot"></i><span>TV: starting</span></span>
+  <span class="pill" id="streamPill"><i class="dot"></i><span>Stream: off</span></span>
 </div>
 
 <div class="card">
@@ -38,10 +39,11 @@ $('room').textContent = SM.room;
 let stream = null;
 function pill(el, cls, text) { el.className = 'pill ' + cls; el.querySelector('span').textContent = text; }
 
-const link = SM.client({
+const link = SM.cameraLinks({
   role: 'field',
   getStream: () => stream,
   onStatus: s => { pill($('tvPill'), s.startsWith('connected') ? 'ok' : 'warn', 'TV: ' + s); if (s === 'connected') { sendOrient(); zoom && zoom.send(); } },
+  onViewerStatus: s => { const on = s.startsWith('connected'); pill($('streamPill'), on ? 'ok' : '', on ? 'Stream: sending to viewer' : 'Stream: no viewer open'); if (on) { sendOrient(); zoom && zoom.send(); } },
 });
 function sendOrient() { link.send({ t: 'orient', v: $('orient').value }); }
 $('orient').value = localStorage.getItem('sm-field-orient') || 'portrait';

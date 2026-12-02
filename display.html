@@ -219,7 +219,11 @@ addEventListener('resize', fit); fit();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (SM.qs.get('mirror') === '0') $('faceVid').classList.remove('mirror');
 const TVCODE = Math.random().toString(36).slice(2, 5).toUpperCase();
-$('roomtag').textContent = 'ROOM ' + SM.room.toUpperCase() + ' · TV CODE ' + TVCODE;
+// Viewer mode (?viewer=1): a read-only mirror of the TV for streaming (OBS).
+// It gets game state + heartbeat from the TV and video straight from the phones.
+const VIEWER = SM.qs.get('viewer') === '1';
+$('roomtag').textContent = VIEWER ? 'ROOM ' + SM.room.toUpperCase() + ' · VIEWER' : 'ROOM ' + SM.room.toUpperCase() + ' · TV CODE ' + TVCODE;
+if (VIEWER) document.title = 'Scare Mode Viewer';
 
 /* ================= state (persisted on this screen) ================= */
 // Default machine label follows the room: room=table3 -> "Table 3"
@@ -231,9 +235,9 @@ const defaults = () => ({
   games: [], current: null, log: [], updatedAt: 0
 });
 let S = defaults();
-try { const j = JSON.parse(localStorage.getItem(KEY)); if (j) S = Object.assign(defaults(), j); } catch (e) {}
+if (!VIEWER) { try { const j = JSON.parse(localStorage.getItem(KEY)); if (j) S = Object.assign(defaults(), j); } catch (e) {} }
 if (S.machine === 'Table 1' && SM.room !== 'table1') S.machine = roomLabel();
-function save() { S.updatedAt = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} broadcast(); renderAll(); }
+function save() { if (VIEWER) { renderAll(); return; } S.updatedAt = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} broadcast(); renderAll(); }
 
 /* ================= live heart data ================= */
 let bpm = null, lastHr = 0, recent = [], lastScare = 0;
@@ -244,6 +248,7 @@ function onHr(v) {
   v = Math.round(v); if (!(v > 25 && v < 250)) return;
   bpm = v; lastHr = Date.now();
   const now = Date.now();
+  toViewers({ t: 'hr', bpm: v });
   recent.push({ t: now, v }); recent = recent.filter(r => now - r.t < 12000);
   if (S.current) {
     const c = S.current; c.peak = Math.max(c.peak || 0, v); c.low = Math.min(c.low || 999, v); c.sum = (c.sum || 0) + v; c.n = (c.n || 0) + 1;
@@ -254,15 +259,19 @@ function onHr(v) {
   if (v - mn >= 15 && now - lastScare > 8000) scare(v - mn, v);
 }
 
+function scareFlash(amt) {
+  $('spike').textContent = `+${Math.round(amt)} BPM!`;
+  const cam = $('cam'); cam.classList.remove('scared'); void cam.offsetWidth; cam.classList.add('scared');
+  clearTimeout(scareFlash.tm); scareFlash.tm = setTimeout(() => cam.classList.remove('scared'), 1400);
+}
 function scare(amt, v) {
   lastScare = Date.now();
+  toViewers({ t: 'scare', amt });
   const who = S.current ? S.current.ini || S.current.name : '---';
   const el = S.current ? Math.floor((Date.now() - S.current.start) / 1000) : 0;
   S.log.unshift({ ts: `${Math.floor(el / 60)}:${String(el % 60).padStart(2, '0')}`, who, amt: Math.round(amt), bpm: Math.round(v) });
   S.log.length = Math.min(S.log.length, 10);
-  $('spike').textContent = `+${Math.round(amt)} BPM!`;
-  const cam = $('cam'); cam.classList.remove('scared'); void cam.offsetWidth; cam.classList.add('scared');
-  clearTimeout(scare.tm); scare.tm = setTimeout(() => cam.classList.remove('scared'), 1400);
+  scareFlash(amt);
   save();
 }
 
@@ -300,11 +309,12 @@ netBanner.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:99;paddin
 document.body.appendChild(netBanner);
 function banner(t) { netBanner.textContent = t || ''; netBanner.style.display = t ? 'block' : 'none'; }
 function startPeer() {
-  peer = new Peer(SM.tvId, SM.peerOptions());
+  peer = new Peer(VIEWER ? SM.viewerId : SM.tvId, SM.peerOptions());
   peer.on('open', () => banner(''));
   peer.on('error', err => {
     console.warn('peer', err.type);
-    if (err.type === 'unavailable-id') banner(`Another screen is already open as room "${SM.room}". Phones are talking to that one, not this TV. Close the other display page. Retrying...`);
+    if (err.type === 'unavailable-id' && VIEWER) banner(`Another viewer page is already open for room "${SM.room}". Close it. Retrying...`);
+    else if (err.type === 'unavailable-id') banner(`Another screen is already open as room "${SM.room}". Phones are talking to that one, not this TV. Close the other display page. Retrying...`);
     if (err.type === 'unavailable-id' || err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
       try { peer.destroy(); } catch (e) {}
       setTimeout(startPeer, 4000);
@@ -315,12 +325,13 @@ function startPeer() {
     const role = (conn.metadata && conn.metadata.role) || 'unknown';
     conn.on('open', () => {
       conns.set(conn, { role, lastSeen: Date.now() });
-      if (role === 'control') conn.send({ t: 'state', state: S, live: liveInfo() });
+      if (role === 'control' || role === 'viewer') conn.send({ t: 'state', state: S, live: liveInfo() });
     });
     conn.on('data', m => {
       const info = conns.get(conn); if (info) info.lastSeen = Date.now();
       linkSeen[role] = Date.now();
       if (!m || !m.t) return;
+      if (VIEWER && (role === 'control' || role === 'viewer' || m.t === 'hr' || m.t === 'band')) return;
       if (role === 'face' && m.t === 'hr') { onHr(m.bpm); try { conn.send({ t: 'gotHr', bpm: m.bpm, tv: TVCODE }); } catch (e) {} }
       else if (role === 'face' && m.t === 'band' && !m.ok) lastHr = 0;
       else if ((role === 'face' || role === 'field') && m.t === 'zoom') {
@@ -355,14 +366,40 @@ function liveInfo() {
   return { bpm: hrFresh() ? bpm : null, face: now - linkSeen.face < 7000 && !!calls.face, field: now - linkSeen.field < 7000 && !!calls.field, band: hrFresh() };
 }
 function broadcast() {
+  if (VIEWER) return;
   const msg = { t: 'state', state: S, live: liveInfo() };
-  for (const [c, i] of conns) if (i.role === 'control' && c.open) { try { c.send(msg); } catch (e) {} }
+  for (const [c, i] of conns) if ((i.role === 'control' || i.role === 'viewer') && c.open) { try { c.send(msg); } catch (e) {} }
+}
+function toViewers(msg) {
+  if (VIEWER) return;
+  for (const [c, i] of conns) if (i.role === 'viewer' && c.open) { try { c.send(msg); } catch (e) {} }
+}
+
+/* Viewer mode: follow the TV hub for game state, heartbeat and scare flashes. */
+let hubUp = false;
+if (VIEWER) {
+  let lastGame = null;
+  SM.client({
+    role: 'viewer',
+    onStatus: s => { hubUp = s.startsWith('connected'); },
+    onMessage: m => {
+      if (m.t === 'state' && m.state) {
+        S = Object.assign(defaults(), m.state);
+        const id = S.current ? S.current.id : null;
+        if (id !== lastGame) { if (id) hist.length = 0; lastGame = id; }
+        if (m.live && m.live.bpm) { bpm = m.live.bpm; lastHr = Date.now(); }
+        renderAll();
+      } else if (m.t === 'hr') { const v = Math.round(m.bpm); if (v > 25 && v < 250) { bpm = v; lastHr = Date.now(); } }
+      else if (m.t === 'live' && m.live && !m.live.band) lastHr = 0;
+      else if (m.t === 'scare') scareFlash(m.amt);
+    },
+  });
 }
 setInterval(() => {
   const now = Date.now();
   for (const [c, i] of conns) {
     if (now - i.lastSeen > 8000) { try { c.close(); } catch (e) {} conns.delete(c); continue; }
-    if (c.open) { try { c.send(i.role === 'control' ? { t: 'live', live: liveInfo() } : { t: 'ping', tv: TVCODE }); } catch (e) {} }
+    if (c.open) { try { c.send(i.role === 'control' || i.role === 'viewer' ? { t: 'live', live: liveInfo() } : { t: 'ping', tv: TVCODE }); } catch (e) {} }
   }
   // drop a video whose phone has gone quiet
   ['face', 'field'].forEach(r => { if (calls[r] && now - linkSeen[r] > 10000) { try { calls[r].close(); } catch (e) {} } });
@@ -499,7 +536,7 @@ function updateUi() {
     const L = liveInfo();
     $('faceWrap').classList.toggle('live-ok', L.face); $('pip').classList.toggle('live-ok', L.field);
     $('lkFace').classList.toggle('on', L.face); $('lkField').classList.toggle('on', L.field); $('lkBand').classList.toggle('on', L.band);
-    $('lkCtl').classList.toggle('on', Date.now() - linkSeen.control < 7000);
+    $('lkCtl').classList.toggle('on', VIEWER ? hubUp : Date.now() - linkSeen.control < 7000);
     drawHist();
   }
 }
