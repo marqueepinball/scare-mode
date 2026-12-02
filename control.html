@@ -10,6 +10,12 @@
 .now{font-family:"Big Shoulders Display",Impact,sans-serif;font-weight:900;font-size:34px;line-height:1.05;text-transform:uppercase}
 .bpmline{display:flex;align-items:baseline;gap:10px}
 .bpmline .big{font-size:72px}
+.roster{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 6px}
+.roster button{flex:0 0 auto;min-height:44px;padding:8px 12px;text-transform:none;letter-spacing:0;font-weight:600}
+.roster button.sel{background:var(--blood);border-color:var(--blood);color:#fff}
+.roster button.played{opacity:.55}
+.roster button .n{font-size:12px;color:var(--ecto);margin-left:6px}
+textarea{font:inherit;width:100%;min-height:160px;padding:12px;border-radius:6px;border:1px solid var(--line);background:#0a080d;color:var(--bone)}
 </style>
 </head><body>
 <h1>Scare Control</h1>
@@ -27,6 +33,10 @@
 
 <div class="card" id="idleCard">
   <h2>Next game</h2>
+  <label>Tap a player</label>
+  <input id="rFind" autocomplete="off" placeholder="Search entrants" class="hide">
+  <div class="roster" id="roster"></div>
+  <p class="muted hide" id="rEmpty">No entrants yet. Add them in the Entrants box below, or just type a name here.</p>
   <label for="name">Player name</label>
   <input id="name" autocomplete="off" placeholder="Dani R.">
   <label for="ini">Initials (up to 4)</label>
@@ -44,6 +54,23 @@
     <button class="cool" id="end">End game &amp; save</button>
     <button id="cancel">Discard</button>
   </div>
+</div>
+
+<div class="card">
+  <h2>Entrants</h2>
+  <p class="muted" style="margin:0 0 6px">One player per line. Add initials after a comma if you like, e.g. <b>Dani Rivera, DNR</b>. Saved on this phone for room <b id="room2"></b>.</p>
+  <label for="mpId">Import from Matchplay (tournament link or ID)</label>
+  <div class="row"><input id="mpId" autocomplete="off" placeholder="app.matchplay.events/tournaments/123456"><button id="mpGo" style="flex:0 0 auto">Import</button></div>
+  <details style="margin:6px 0 4px"><summary class="muted">Matchplay API token (only if import asks for one)</summary>
+    <input id="mpTok" autocomplete="off" placeholder="Paste token from Matchplay account settings">
+  </details>
+  <label for="rText">Entrant list</label>
+  <textarea id="rText" placeholder="Dani Rivera, DNR&#10;Owen Li&#10;Kat Morales, KAT"></textarea>
+  <div class="row" style="margin-top:10px">
+    <button class="go" id="rSave">Save entrants</button>
+    <button id="rClear" style="flex:0 0 auto">Clear list</button>
+  </div>
+  <p class="muted" id="rMsg" style="margin:8px 0 0"></p>
 </div>
 
 <div class="card">
@@ -80,7 +107,7 @@
 <script src="common.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-$('room').textContent = SM.room;
+$('room').textContent = SM.room; $('room2').textContent = SM.room;
 $('lFace').href = SM.link('face.html'); $('lField').href = SM.link('field.html'); $('lScore').href = SM.link('score.html'); $('lTv').href = SM.link('display.html');
 const BK = 'sm-backup-' + SM.room;
 let S = null, synced = false, editing = false;
@@ -127,7 +154,89 @@ function render() {
   const games = [...S.games].sort((a, b) => b.peak - a.peak);
   $('games').innerHTML = games.length ? games.map(g => `<tr><td>${esc(g.ini || '')} ${esc(g.name)}</td><td>${g.peak}</td><td>${g.low}</td><td>${g.avg}</td><td>${g.score == null ? '' : Number(g.score).toLocaleString('en-US')}</td><td><button data-del="${g.id}">Delete</button></td></tr>`).join('')
     : '<tr><td colspan="6" class="muted">No games yet</td></tr>';
+  renderRoster();
 }
+// ---- Entrant roster (saved on this phone, per room) ----
+const RK = 'sm-roster-' + SM.room;
+let roster = [], picked = -1;
+try { roster = JSON.parse(localStorage.getItem(RK)) || []; } catch (e) { roster = []; }
+const autoIni = n => n.split(/\s+/).filter(Boolean).map(w => w[0]).join('').toUpperCase().slice(0, 4);
+function parseRoster(text) {
+  const seen = new Set(), out = [];
+  text.split(/\r?\n/).forEach(line => {
+    const parts = line.split(/[,\t]/).map(x => x.trim());
+    const name = parts[0]; if (!name) return;
+    const key = name.toLowerCase(); if (seen.has(key)) return; seen.add(key);
+    out.push({ name, ini: (parts[1] || '').toUpperCase().slice(0, 4) });
+  });
+  return out;
+}
+const rosterText = () => roster.map(p => p.ini ? `${p.name}, ${p.ini}` : p.name).join('\n');
+function playedCount(p) {
+  if (!S) return 0;
+  const n = p.name.toLowerCase();
+  return S.games.filter(g => (g.name || '').toLowerCase() === n).length;
+}
+function renderRoster() {
+  const q = $('rFind').value.trim().toLowerCase();
+  $('rFind').classList.toggle('hide', roster.length < 12);
+  $('rEmpty').classList.toggle('hide', roster.length > 0);
+  $('roster').innerHTML = roster.map((p, i) => {
+    if (q && !(p.name.toLowerCase().includes(q) || p.ini.toLowerCase().includes(q))) return '';
+    const n = playedCount(p);
+    return `<button data-i="${i}" class="${i === picked ? 'sel' : ''} ${n ? 'played' : ''}">${esc(p.name)}${p.ini ? ' · ' + esc(p.ini) : ''}${n ? `<span class="n">✓${n > 1 ? n : ''}</span>` : ''}</button>`;
+  }).join('');
+}
+$('roster').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const i = +b.dataset.i, p = roster[i]; if (!p) return;
+  picked = i; $('name').value = p.name; $('ini').value = p.ini || autoIni(p.name);
+  renderRoster();
+};
+$('rFind').oninput = renderRoster;
+$('name').oninput = () => { if (picked >= 0) { picked = -1; renderRoster(); } };
+$('rText').value = rosterText();
+$('rSave').onclick = () => {
+  roster = parseRoster($('rText').value); picked = -1;
+  try { localStorage.setItem(RK, JSON.stringify(roster)); $('rMsg').textContent = `Saved ${roster.length} entrant${roster.length === 1 ? '' : 's'}.`; }
+  catch (e) { $('rMsg').textContent = 'Could not save on this phone (private browsing?). The list works until you leave the page.'; }
+  $('rText').value = rosterText(); renderRoster();
+};
+$('rClear').onclick = () => {
+  if (!confirm('Clear the whole entrant list?')) return;
+  roster = []; picked = -1; $('rText').value = '';
+  try { localStorage.removeItem(RK); } catch (e) {}
+  $('rMsg').textContent = 'List cleared.'; renderRoster();
+};
+renderRoster();
+
+// ---- Matchplay import: adds the tournament's players to the list box ----
+const TK = 'sm-mp-token';
+try { $('mpTok').value = localStorage.getItem(TK) || ''; } catch (e) {}
+$('mpGo').onclick = async () => {
+  const m = $('mpId').value.match(/(\d{3,})/);
+  if (!m) { $('rMsg').textContent = 'Paste a Matchplay tournament link or its number.'; $('mpId').focus(); return; }
+  const tok = $('mpTok').value.trim();
+  try { tok ? localStorage.setItem(TK, tok) : localStorage.removeItem(TK); } catch (e) {}
+  $('rMsg').textContent = 'Fetching players from Matchplay...';
+  try {
+    const headers = { Accept: 'application/json' }; if (tok) headers.Authorization = 'Bearer ' + tok;
+    const r = await fetch(`https://app.matchplay.events/api/tournaments/${m[1]}?includePlayers=1`, { headers });
+    if (r.status === 401 || r.status === 403) throw new Error(tok ? 'Matchplay rejected the token.' : 'Matchplay wants an API token. Add one under "Matchplay API token" and try again.');
+    if (r.status === 404) throw new Error('No Matchplay tournament with number ' + m[1] + '.');
+    if (!r.ok) throw new Error('Matchplay answered ' + r.status + '.');
+    const j = await r.json(), t = j.data || j;
+    const players = (t.players || []).map(p => (p.name || '').trim()).filter(Boolean);
+    if (!players.length) throw new Error('That tournament has no players yet.');
+    const merged = parseRoster($('rText').value + '\n' + players.join('\n'));
+    const before = parseRoster($('rText').value).length;
+    $('rText').value = merged.map(p => p.ini ? `${p.name}, ${p.ini}` : p.name).join('\n');
+    $('rMsg').textContent = `Added ${merged.length - before} player${merged.length - before === 1 ? '' : 's'} from "${t.name || 'Matchplay'}". Check the list, then tap Save entrants.`;
+  } catch (e) {
+    $('rMsg').textContent = (e instanceof TypeError ? 'Could not reach Matchplay from this page. ' : e.message + ' ') + 'You can always copy the player names from Matchplay and paste them in the list.';
+  }
+};
+
 setInterval(() => { if (S && S.current) { const el = Math.floor((Date.now() - S.current.start) / 1000); $('time').textContent = `${Math.floor(el / 60)}:${String(el % 60).padStart(2, '0')}`; } }, 500);
 
 $('games').onclick = e => { const id = e.target.dataset.del; if (id && confirm('Delete this game?')) link.send({ t: 'delete', id }); };
@@ -135,7 +244,7 @@ $('start').onclick = () => {
   const name = $('name').value.trim(), ini = $('ini').value.trim().toUpperCase();
   if (!name && !ini) { $('name').focus(); return; }
   if (!link.isConnected()) { alert('Not connected to the TV yet.'); return; }
-  link.send({ t: 'start', name, ini }); $('name').value = ''; $('ini').value = '';
+  link.send({ t: 'start', name, ini }); $('name').value = ''; $('ini').value = ''; picked = -1; renderRoster();
 };
 $('end').onclick = () => link.send({ t: 'end' });
 $('setScore').onclick = () => { const v = $('fixScore').value.replace(/\D/g, ''); if (!v) return; link.send({ t: 'setScore', v: Number(v) }); $('fixScore').value = ''; };

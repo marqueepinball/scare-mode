@@ -12,6 +12,7 @@
 <div class="card">
   <div class="row" style="margin-bottom:10px">
     <span class="pill" id="tvPill"><i class="dot"></i><span>TV: starting</span></span>
+  <span class="pill" id="streamPill"><i class="dot"></i><span>Stream: off</span></span>
     <span class="pill" id="bandPill"><i class="dot"></i><span>Band: not connected</span></span>
   </div>
   <div class="row" style="align-items:flex-end">
@@ -52,10 +53,11 @@ let stream = null, bpm = null, demoTimer = null, device = null;
 
 function pill(el, cls, text) { el.className = 'pill ' + cls; el.querySelector('span').textContent = text; }
 
-const link = SM.client({
+const link = SM.cameraLinks({
   role: 'face',
   getStream: () => stream,
   onStatus: s => { pill($('tvPill'), s.startsWith('connected') ? 'ok' : 'warn', 'TV: ' + s); if (s === 'connected' && zoom) zoom.send(); },
+  onViewerStatus: s => { const on = s.startsWith('connected'); pill($('streamPill'), on ? 'ok' : '', on ? 'Stream: sending to viewer' : 'Stream: no viewer open'); if (on) { if (zoom) zoom.send(); } },
   onMessage: d => { if (d.t === 'gotHr') { tvGot = d.bpm; tvGotAt = Date.now(); hrDiag(); } },
 });
 
