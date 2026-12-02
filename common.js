@@ -40,6 +40,9 @@ const SM = (() => {
   }
 
   const tvId = `scaremode-${room}-tv`;
+  // Stream viewer (display.html?viewer=1, e.g. OBS for YouTube). Phones send it
+  // their camera directly; the TV hub sends it the game state and heartbeat.
+  const viewerId = `scaremode-${room}-viewer`;
 
   /* Video quality for phone cameras: ?q=low (default) | med | high */
   const Q = { low: [480, 360, 15, 350], med: [640, 480, 24, 700], high: [1280, 720, 30, 1500] };
@@ -91,8 +94,8 @@ const SM = (() => {
   const rid = () => Math.random().toString(36).slice(2, 8);
 
   /* A phone/control "client": keeps a data link (and optional media call)
-   * to the TV alive, reconnecting forever. */
-  function client({ role, getStream, onMessage, onStatus }) {
+   * to the TV (or another target, e.g. the stream viewer) alive, reconnecting forever. */
+  function client({ role, getStream, onMessage, onStatus, target = tvId, retryMs = 6000 }) {
     let peer = null, conn = null, call = null, lastSeen = 0, timer = null, connecting = false, tvCode = '';
     const status = s => onStatus && onStatus(s);
 
@@ -113,15 +116,15 @@ const SM = (() => {
     function tick() {
       if (!peer || !peer.open) return;
       if (alive()) { send({ t: 'ping' }); return; }
-      if (connecting && Date.now() - connecting < 6000) return;
+      if (connecting && Date.now() - connecting < retryMs) return;
       teardown();
       connecting = Date.now();
-      conn = peer.connect(tvId, { reliable: true, metadata: { role } });
+      conn = peer.connect(target, { reliable: true, metadata: { role } });
       conn.on('open', () => {
         connecting = false; lastSeen = Date.now(); status('connected');
         send({ t: 'hello', role });
         const stream = getStream && getStream();
-        if (stream) { call = peer.call(tvId, stream, { metadata: { role }, sdpTransform: preferH264 }); capSender(call); }
+        if (stream) { call = peer.call(target, stream, { metadata: { role }, sdpTransform: preferH264 }); capSender(call); }
       });
       conn.on('data', d => {
         lastSeen = Date.now();
@@ -195,10 +198,22 @@ const SM = (() => {
     }
   }
 
+  /* Camera phones: one link to the TV, plus a second one to the stream viewer
+   * (only used while a viewer page is open). Messages and restreams go to both. */
+  function cameraLinks({ role, getStream, onMessage, onStatus, onViewerStatus }) {
+    const tv = client({ role, getStream, onMessage, onStatus });
+    const viewer = client({ role, getStream, onStatus: onViewerStatus, target: viewerId, retryMs: 10000 });
+    return {
+      send(m) { tv.send(m); viewer.send(m); },
+      restream() { tv.restream(); viewer.restream(); },
+      isConnected: tv.isConnected,
+    };
+  }
+
   function link(page) {
     const p = new URLSearchParams(location.search); p.set('room', room);
     return `${page}?${p.toString()}`;
   }
 
-  return { room, tvId, peerOptions, client, keepAwake, link, qs, zoomControl, videoSize, preferH264, quality };
+  return { room, tvId, viewerId, peerOptions, client, cameraLinks, keepAwake, link, qs, zoomControl, videoSize, preferH264, quality };
 })();

@@ -10,6 +10,8 @@ Five web pages, no PC. Every device opens the same site with the same **room cod
 | Your own phone | `control.html?room=table3` | Start/end games, player names, up next, prizes, CSV export |
 | OptiSigns player on the TV | `display.html?room=table3` | The big screen: both cameras, live heartbeat, Most Scared / Ice Cold boards |
 
+| OBS on a computer (for YouTube) | `display.html?room=table3&viewer=1` | A copy of the TV screen for streaming. It does not take over the TV |
+
 `index.html` is a picker that builds these links for you.
 
 ## Night-of setup
@@ -37,3 +39,9 @@ How it decides: each digit is matched against the examples you taught; frames wh
 - Games are saved on the TV page and backed up on the control phone; if the TV is wiped the control phone restores them. Use **Download CSV** at the end of the night.
 - **Demo heartbeat** on the face page and **Test scare flash** on control let you test without a band.
 - Needs internet at the venue only to introduce the devices to each other (free PeerJS service); video then goes directly between devices on your Wi-Fi.
+
+## Streaming to YouTube (OBS)
+Add a **Browser** source in OBS with `https://<your-site>/display.html?room=table3&viewer=1`, width **1920**, height **1080**. The real TV keeps working as normal.
+- The viewer gets names, scores and heartbeat from the TV, and video straight from the two camera phones (each phone then sends a second copy of its camera, at the same low bitrate).
+- The camera phones show a **Stream** pill that turns green while a viewer is open.
+- Only one viewer per room. Never open the plain `display.html` link in OBS: that would take the room from the TV.
