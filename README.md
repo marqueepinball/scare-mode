@@ -8,6 +8,7 @@ Four web pages, no PC. Every device opens the same site with the same **room cod
 | Phone/iPod over the playfield | `field.html?room=table3` | Streams the back camera |
 | Your own phone | `control.html?room=table3` | Start/end games, player names, up next, prizes, CSV export |
 | OptiSigns player on the TV | `display.html?room=table3` | The big screen: both cameras, live heartbeat, Most Scared / Ice Cold boards |
+| Players' own phones | `play.html?room=table3` | Players pick their name, start their own game, tap done when they drain, or join the Up next line. The TV shows a QR code for it between games |
 
 | OBS on a computer (for YouTube) | `display.html?room=table3&viewer=1` | A copy of the TV screen for streaming. It does not take over the TV |
 
@@ -20,6 +21,13 @@ Four web pages, no PC. Every device opens the same site with the same **room cod
    - Android: use Chrome.
    - iPhone / iPod touch: Safari can't do Bluetooth, so open the page in the free **Bluefy** browser from the App Store. (The playfield phone is fine in plain Safari.)
 4. **Your phone:** open `control.html`. All four status pills should go green. Type a name + initials, **Start game**, then **End game & save** when they drain.
+
+## Player check-in (no operator needed)
+- Add the entrants on the control page and tap **Save entrants**. The list is stored on the TV, so every player's phone sees it.
+- Between games the TV shows a **Scan to play** QR code. Players scan it, tap their name (or type it if they're not listed), and tap **Start my game**. When their last ball drains they tap **I'm done, save my game**.
+- If a game is running, players can tap **Put me up next**. Starting a game takes that player off the Up next line.
+- If someone forgets to finish, the next player can end that game (it's saved) and start theirs. The control page still works for everything.
+- Hide the QR code with `&qr=0` on the TV link. The stream viewer hides it unless you add `&qr=1`.
 
 ## Tips
 - Set phones to **Auto-Lock: Never** and plug them in. On iOS, Guided Access stops anyone leaving the page. The pages also try to keep the screen awake and restart the camera if iOS stops it.

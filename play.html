@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en"><head>
+<link rel="icon" href="favicon.ico" sizes="any"><link rel="icon" type="image/png" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Scare Mode · Play</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Creepster&family=Big+Shoulders+Display:wght@900&family=Barlow+Semi+Condensed:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="phone.css">
+<style>
+.roster{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.roster button{flex:0 0 auto;min-height:48px;padding:8px 14px;text-transform:none;letter-spacing:0;font-weight:600;font-size:17px}
+.roster button.sel{background:var(--blood);border-color:var(--blood);color:#fff}
+.roster button .n{font-size:12px;color:var(--ecto);margin-left:6px}
+.roster button.sel .n{color:#fff}
+.now{font-family:"Big Shoulders Display",Impact,sans-serif;font-weight:900;font-size:40px;line-height:1.05;text-transform:uppercase}
+.bigbtn{width:100%;font-size:20px;min-height:64px}
+.picked{font-size:18px;margin:10px 0 4px}
+.picked b{color:var(--bone)}
+</style>
+</head><body>
+<h1>Scare Mode</h1>
+<p class="sub">Pick your name, then start your game. <span class="pill" id="pTv"><i class="dot"></i><span>TV</span></span></p>
+
+<!-- You are playing -->
+<div class="card hide" id="mineCard">
+  <h2>You're playing</h2>
+  <div class="now" id="mineName"></div>
+  <div class="bpmline"><span class="big" id="bpm" style="font-size:72px">--</span> <span class="muted">BPM now · peak <b id="peak">--</b></span></div>
+  <p class="muted">Put the armband on. When your last ball drains, tap the button below so your heartbeat is saved.</p>
+  <button class="cool bigbtn" id="end">I'm done, save my game</button>
+</div>
+
+<!-- Somebody else is playing -->
+<div class="card hide" id="busyCard">
+  <h2>Game in progress</h2>
+  <div class="now" id="busyName"></div>
+  <p class="muted" style="margin-bottom:0">Pick your name below and join the line. You can start as soon as this game is saved.</p>
+</div>
+
+<div class="card" id="pickCard">
+  <h2>Who are you?</h2>
+  <input id="find" autocomplete="off" placeholder="Search your name" class="hide">
+  <div class="roster" id="roster"></div>
+  <p class="muted hide" id="empty">No player list yet. Type your name below.</p>
+  <details id="newBox"><summary class="muted">Not on the list? Type your name</summary>
+    <label for="name">Your name</label>
+    <input id="name" autocomplete="off" maxlength="24" placeholder="Dani R.">
+  </details>
+  <p class="picked hide" id="pickedLine">Playing as <b id="pickedName"></b></p>
+  <div style="display:grid;gap:10px;margin-top:10px">
+    <button class="go bigbtn" id="start" disabled>Start my game</button>
+    <button id="queue" class="hide">Put me up next</button>
+    <button id="unqueue" class="hide">Take me out of the line</button>
+    <button id="takeover" class="hide" style="font-size:13px">Last player forgot to finish? End their game and start mine</button>
+  </div>
+  <p class="muted" id="msg" style="margin:10px 0 0"></p>
+</div>
+
+<div class="card hide" id="nextCard">
+  <h2>Up next</h2>
+  <div id="nextList" style="font-size:20px"></div>
+</div>
+
+<script src="vendor/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const norm = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+const MK = 'sm-me-' + SM.room, GK = 'sm-mygame-' + SM.room;
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
+let S = null, me = null, myGame = store.get(GK);
+try { me = JSON.parse(store.get(MK)); } catch (e) {}
+
+function pill(ok, text) { $('pTv').className = 'pill ' + (ok ? 'ok' : 'bad'); $('pTv').querySelector('span').textContent = text; }
+const link = SM.client({
+  role: 'player',
+  onStatus: s => pill(s.startsWith('connected'), s.startsWith('connected') ? 'TV connected' : 'TV: ' + s),
+  onMessage: m => {
+    if (m.t === 'state') { S = m.state; render(); live(m.live); }
+    else if (m.t === 'live') live(m.live);
+    else if (m.t === 'started') { myGame = m.id; store.set(GK, m.id); $('msg').textContent = ''; render(); }
+    else if (m.t === 'busy') { $('msg').textContent = `${m.current || 'Someone'} is still playing. Join the line, or wait for their game to be saved.`; }
+  }
+});
+function live(L) { if (L) $('bpm').textContent = L.bpm || '--'; }
+
+const queue = () => S ? String(S.upNext || '').split(/\s*[·,|]\s*/).map(x => x.trim()).filter(Boolean) : [];
+const tagOf = p => p.ini || p.name;
+function inQueue(p) { if (!p) return false; const k = [norm(p.name), norm(p.ini)].filter(Boolean); return queue().some(x => k.includes(norm(x))); }
+function played(p) { return S ? S.games.filter(g => norm(g.name) === norm(p.name)).length : 0; }
+
+function choose(p) { me = p; store.set(MK, JSON.stringify(p)); $('msg').textContent = ''; render(); }
+
+function render() {
+  if (!S) return;
+  const c = S.current, mine = !!(c && myGame && c.id === myGame);
+  if (!c && myGame) { myGame = null; store.set(GK, null); }
+  $('mineCard').classList.toggle('hide', !mine);
+  $('busyCard').classList.toggle('hide', !c || mine);
+  $('pickCard').classList.toggle('hide', mine);
+  if (c) { $('peak').textContent = c.peak || '--'; $('mineName').textContent = c.name || c.ini; $('busyName').textContent = (c.name || c.ini) + ' is playing'; }
+
+  const roster = S.roster || [];
+  const q = norm($('find').value);
+  $('find').classList.toggle('hide', roster.length < 12);
+  $('empty').classList.toggle('hide', roster.length > 0);
+  if (!roster.length) $('newBox').open = true;
+  $('roster').innerHTML = roster.map((p, i) => {
+    if (q && !norm(p.name).includes(q)) return '';
+    const n = played(p), sel = me && norm(me.name) === norm(p.name);
+    return `<button data-i="${i}" class="${sel ? 'sel' : ''}">${esc(p.name)}${n ? `<span class="n">✓${n > 1 ? n : ''}</span>` : ''}</button>`;
+  }).join('');
+
+  $('pickedLine').classList.toggle('hide', !me);
+  if (me) $('pickedName').textContent = me.name;
+  const busy = !!c, queued = inQueue(me);
+  $('start').disabled = !me || busy;
+  $('start').textContent = busy ? 'Wait for the current game' : 'Start my game';
+  $('queue').classList.toggle('hide', !me || queued || !busy && !queue().length);
+  $('unqueue').classList.toggle('hide', !me || !queued);
+  $('takeover').classList.toggle('hide', !me || !busy);
+
+  const ql = queue();
+  $('nextCard').classList.toggle('hide', !ql.length);
+  $('nextList').innerHTML = ql.map((x, i) => `${i + 1}. ${esc(x)}`).join('<br>');
+}
+
+$('roster').onclick = e => { const b = e.target.closest('button'); if (!b || !S) return; const p = (S.roster || [])[+b.dataset.i]; if (p) { $('name').value = ''; choose({ name: p.name, ini: p.ini || '' }); } };
+$('find').oninput = render;
+$('name').oninput = () => { const n = $('name').value.trim(); me = n ? { name: n, ini: '' } : null; if (me) store.set(MK, JSON.stringify(me)); render(); };
+function need() { if (!link.isConnected()) { $('msg').textContent = 'Not connected to the TV yet. Give it a few seconds.'; return false; } return !!me; }
+$('start').onclick = () => { if (need()) { $('msg').textContent = 'Starting...'; link.send({ t: 'start', name: me.name, ini: me.ini }); } };
+$('queue').onclick = () => { if (need()) link.send({ t: 'queue', name: me.name, ini: me.ini }); };
+$('unqueue').onclick = () => { if (need()) link.send({ t: 'unqueue', name: me.name, ini: me.ini }); };
+$('takeover').onclick = () => {
+  if (!need() || !S || !S.current) return;
+  if (!confirm(`End ${S.current.name || S.current.ini}'s game (it will be saved) and start yours?`)) return;
+  link.send({ t: 'start', name: me.name, ini: me.ini, takeover: true });
+};
+$('end').onclick = () => { if (myGame) link.send({ t: 'end', id: myGame }); };
+SM.keepAwake();
+</script>
+</body></html>

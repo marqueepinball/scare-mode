@@ -83,6 +83,7 @@ ol.board li.live{outline:2px solid var(--bone);background:rgba(236,228,214,.07)}
 .who{display:flex;flex-direction:column;gap:4px;min-width:0}
 .who span{font-size:20px;letter-spacing:.24em;text-transform:uppercase;color:var(--ash)}
 .who b{font-family:var(--font-num);font-weight:900;font-size:64px;line-height:1;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cam.idle .who b{font-size:46px}
 .who b i{font-style:normal;font-size:40px;letter-spacing:.12em;color:var(--ash);margin-left:14px}
 .game{display:flex;gap:34px;text-align:right}
 .game div{display:flex;flex-direction:column;gap:2px}
@@ -122,6 +123,12 @@ footer .lab{font-family:var(--font-num);font-weight:900;font-size:28px;letter-sp
 .links{display:flex;gap:10px}
 .links i{display:block;width:12px;height:12px;border-radius:50%;background:#3a2f3f}
 .links i.on{background:var(--ecto);box-shadow:0 0 6px var(--ecto)}
+.qr{position:absolute;top:70px;right:40px;display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px 16px 12px;background:rgba(6,5,9,.88);border:2px solid var(--blood);border-radius:10px;box-shadow:0 0 30px rgba(255,42,69,.35)}
+.qr .code{background:#fff;padding:10px;border-radius:6px;line-height:0}
+.qr .code svg,.qr .code img{width:200px;height:200px;display:block}
+.qr b{font-family:var(--font-num);font-weight:900;font-size:30px;letter-spacing:.06em;text-transform:uppercase;color:var(--bone)}
+.qr span{font-size:17px;letter-spacing:.14em;text-transform:uppercase;color:var(--ash)}
+.qr.hide{display:none}
 #roomtag{position:absolute;right:44px;bottom:6px;font-family:var(--font-mono);font-size:16px;color:#8a7f8f;letter-spacing:.1em}
 @media (prefers-reduced-motion:reduce){.rec{animation:none}.cam.scared .flash,.cam .flash,.spike{transition:none!important}}
 </style>
@@ -170,9 +177,10 @@ footer .lab{font-family:var(--font-num);font-weight:900;font-size:28px;letter-sp
         <div class="nosig">NO SIGNAL</div>
         <div class="osd">CAM 2 · PLAYFIELD</div>
       </div>
+      <div class="qr hide" id="qr"><div class="code" id="qrCode"></div><b>Scan to play</b><span>Pick your name</span></div>
       <div class="spike" id="spike">+30 BPM!</div>
       <div class="nameplate">
-        <div class="who"><span id="whoLabel">Up next</span><b id="whoName">Waiting for player</b></div>
+        <div class="who"><span id="whoLabel">Scare Mode</span><b id="whoName">Waiting for player</b></div>
         <div class="game">
           <div><span>Game time</span><b id="gameTime">0:00</b></div>
           <div><span>Peak</span><b id="gamePeak">--</b></div>
@@ -210,6 +218,7 @@ footer .lab{font-family:var(--font-num);font-weight:900;font-size:28px;letter-sp
 </div>
 
 <script src="vendor/peerjs.min.js"></script>
+<script src="vendor/qrcode.js"></script>
 <script src="common.js"></script>
 <script>
 (() => {
@@ -232,7 +241,7 @@ function roomLabel() { const m = SM.room.match(/^table(\d+)$/); return m ? 'Tabl
 const KEY = 'sm-state-' + SM.room;
 const defaults = () => ({
   event: 'Scare Mode Challenge', eyebrow: 'Marquee Pinball · Tournament night', machine: roomLabel(),
-  prizeHi: 'Scream Queen trophy', prizeLo: 'Nerves of Steel trophy', upNext: '',
+  prizeHi: 'Scream Queen trophy', prizeLo: 'Nerves of Steel trophy', upNext: '', roster: [],
   games: [], current: null, log: [], updatedAt: 0
 });
 let S = defaults();
@@ -282,6 +291,7 @@ function command(m) {
     case 'start':
       S.current = { id: Date.now().toString(36), name: (m.name || '').trim().slice(0, 24), ini: (m.ini || '').trim().toUpperCase().slice(0, 4), start: Date.now(), peak: 0, low: 999, sum: 0, n: 0 };
       if (m.upNext !== undefined) S.upNext = m.upNext;
+      else S.upNext = dropFromQueue(S.upNext, S.current);
       hist.length = 0; save(); break;
     case 'end':
       if (S.current && S.current.n > 0) {
@@ -294,8 +304,50 @@ function command(m) {
     case 'delete': S.games = S.games.filter(g => g.id !== m.id); save(); break;
     case 'clear': S.games = []; S.log = []; S.current = null; save(); break;
     case 'restore': if (m.state && (m.state.updatedAt || 0) > (S.updatedAt || 0)) { S = Object.assign(defaults(), m.state); save(); } break;
+    case 'roster': S.roster = cleanRoster(m.roster); save(); break;
     case 'testScare': scare(30, (bpm || 80) + 30); break;
     case 'reload': location.reload(); break;
+  }
+}
+
+/* "Up next" is a list like "OWL · KAT · Dani". Starting a game takes that player off it. */
+const norm = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+const splitQueue = q => String(q || '').split(/\s*[·,|]\s*/).map(x => x.trim()).filter(Boolean);
+function dropFromQueue(q, p) {
+  const keys = [norm(p.name), norm(p.ini)].filter(Boolean);
+  const first = norm((p.name || '').split(' ')[0]);
+  return splitQueue(q).filter(x => { const k = norm(x); return !keys.includes(k) && !(first && k === first); }).join(' · ');
+}
+function cleanRoster(list) {
+  const seen = new Set(), out = [];
+  (Array.isArray(list) ? list : []).forEach(p => {
+    const name = String((p && p.name) || '').trim().slice(0, 24); if (!name) return;
+    const k = norm(name); if (seen.has(k)) return; seen.add(k);
+    out.push({ name, ini: String(p.ini || '').trim().toUpperCase().slice(0, 4) });
+  });
+  return out.slice(0, 300);
+}
+
+/* ================= player check-in (play.html on players' own phones) ================= */
+// Players can start their own game, end it, and join the Up next line.
+function playerCommand(m, conn) {
+  const reply = x => { try { conn.send(x); } catch (e) {} };
+  const name = String(m.name || '').trim().slice(0, 24), ini = String(m.ini || '').trim().toUpperCase().slice(0, 4);
+  if ((m.t === 'start' || m.t === 'queue') && name && !S.roster.some(p => norm(p.name) === norm(name))) S.roster.push({ name, ini });
+  if (m.t === 'start') {
+    if (!name) return;
+    if (S.current && !m.takeover) { reply({ t: 'busy', current: S.current.name || S.current.ini }); save(); return; }
+    if (S.current) command({ t: 'end' });
+    command({ t: 'start', name, ini });
+    reply({ t: 'started', id: S.current.id });
+  } else if (m.t === 'end') {
+    if (S.current && S.current.id === m.id) command({ t: 'end' });
+  } else if (m.t === 'queue') {
+    if (!name) return;
+    const tag = ini || name, q = dropFromQueue(S.upNext, { name, ini });
+    S.upNext = q ? q + ' · ' + tag : tag; save();
+  } else if (m.t === 'unqueue') {
+    S.upNext = dropFromQueue(S.upNext, { name, ini }); save();
   }
 }
 
@@ -304,6 +356,7 @@ let peer = null;
 const conns = new Map(); // conn -> {role, lastSeen}
 const calls = {};        // role -> MediaConnection
 const linkSeen = { face: 0, field: 0, control: 0 };
+const STATE_ROLES = ['control', 'viewer', 'player'];
 
 const netBanner = document.createElement('div');
 netBanner.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:99;padding:14px 20px;font:700 22px/1.3 system-ui,sans-serif;background:#b3001e;color:#fff;text-align:center;display:none';
@@ -326,7 +379,7 @@ function startPeer() {
     const role = (conn.metadata && conn.metadata.role) || 'unknown';
     conn.on('open', () => {
       conns.set(conn, { role, lastSeen: Date.now() });
-      if (role === 'control' || role === 'viewer') conn.send({ t: 'state', state: S, live: liveInfo() });
+      if (STATE_ROLES.includes(role)) conn.send({ t: 'state', state: S, live: liveInfo() });
     });
     conn.on('data', m => {
       const info = conns.get(conn); if (info) info.lastSeen = Date.now();
@@ -343,6 +396,7 @@ function startPeer() {
       }
       else if (role === 'field' && m.t === 'orient') $('pip').classList.toggle('landscape', m.v === 'landscape');
       else if (role === 'control') command(m);
+      else if (role === 'player' && !VIEWER) playerCommand(m, conn);
     });
     conn.on('close', () => conns.delete(conn));
     conn.on('error', () => conns.delete(conn));
@@ -369,7 +423,7 @@ function liveInfo() {
 function broadcast() {
   if (VIEWER) return;
   const msg = { t: 'state', state: S, live: liveInfo() };
-  for (const [c, i] of conns) if ((i.role === 'control' || i.role === 'viewer') && c.open) { try { c.send(msg); } catch (e) {} }
+  for (const [c, i] of conns) if (STATE_ROLES.includes(i.role) && c.open) { try { c.send(msg); } catch (e) {} }
 }
 function toViewers(msg) {
   if (VIEWER) return;
@@ -400,7 +454,7 @@ setInterval(() => {
   const now = Date.now();
   for (const [c, i] of conns) {
     if (now - i.lastSeen > 8000) { try { c.close(); } catch (e) {} conns.delete(c); continue; }
-    if (c.open) { try { c.send(i.role === 'control' || i.role === 'viewer' ? { t: 'live', live: liveInfo() } : { t: 'ping', tv: TVCODE }); } catch (e) {} }
+    if (c.open) { try { c.send(STATE_ROLES.includes(i.role) ? { t: 'live', live: liveInfo() } : { t: 'ping', tv: TVCODE }); } catch (e) {} }
   }
   // drop a video whose phone has gone quiet
   ['face', 'field'].forEach(r => { if (calls[r] && now - linkSeen[r] > 10000) { try { calls[r].close(); } catch (e) {} } });
@@ -444,17 +498,32 @@ function renderAll() {
   renderBoard($('hiBoard'), false); renderBoard($('loBoard'), true);
   const c = S.current;
   $('cam').classList.toggle('idle', !c);
+  $('qr').classList.toggle('hide', !!c || !SHOW_QR || !$('qrCode').firstChild);
   if (c) {
     $('whoLabel').textContent = 'Now playing';
     $('whoName').innerHTML = esc(c.name || c.ini) + (c.name && c.ini ? `<i>${esc(c.ini)}</i>` : '');
     $('histTitle').textContent = 'This game';
   } else {
-    $('whoLabel').textContent = S.upNext ? 'Up next' : 'Scare Mode';
-    $('whoName').textContent = S.upNext ? S.upNext : 'Waiting for player';
+    // Between games the big nameplate always says "Waiting for player";
+    // the Up next line stays in the footer.
+    $('whoLabel').textContent = 'Scare Mode';
+    $('whoName').textContent = 'Waiting for player';
     $('histTitle').textContent = 'Heart rate';
   }
   $('log').innerHTML = S.log.length ? S.log.map(e => `<span>${esc(e.ts)} · <b>${esc(e.who)}</b> · Spike <i>+${e.amt}</i> → ${e.bpm} bpm</span>`).join('') : '<span>Waiting for the first scare…</span>';
 }
+/* Player check-in QR code, shown between games. Hide it with ?qr=0 (the stream viewer hides it by default). */
+const SHOW_QR = SM.qs.get('qr') ? SM.qs.get('qr') !== '0' : !VIEWER;
+function playUrl() {
+  const u = new URL('play.html', location.href); u.search = '';
+  u.searchParams.set('room', SM.room);
+  ['server', 'turn'].forEach(k => { if (SM.qs.get(k)) u.searchParams.set(k, SM.qs.get(k)); });
+  return u.href;
+}
+if (SHOW_QR && typeof qrcode === 'function') {
+  try { const q = qrcode(0, 'M'); q.addData(playUrl()); q.make(); $('qrCode').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); } catch (e) { console.warn('qr', e); }
+}
+
 renderAll();
 
 function zoneOf(b) { if (b < 90) return ['Calm', '#6dffb0']; if (b < 115) return ['Uneasy', '#d8e86a']; if (b < 140) return ['Spooked', '#ff8a3d']; return ['Terrified', '#ff2a45']; }
