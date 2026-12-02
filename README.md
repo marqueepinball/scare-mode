@@ -24,9 +24,10 @@ Four web pages, no PC. Every device opens the same site with the same **room cod
 
 ## Player check-in (no operator needed)
 - Add the entrants on the control page and tap **Save entrants**. The list is stored on the TV, so every player's phone sees it.
-- Between games the TV shows a **Scan to play** QR code. Players scan it, tap their name (or type it if they're not listed), and tap **Start my game**. When their last ball drains they tap **I'm done, save my game**.
-- If a game is running, players can tap **Put me up next**. Starting a game takes that player off the Up next line.
-- If someone forgets to finish, the next player can end that game (it's saved) and start theirs. The control page still works for everything.
+- Between games the TV shows a **Scan to play** QR code. Players scan it, tap their name (or type it if they're not listed), and tap **Start turn** when it's their ball, **Stop turn** when it drains. Players rotate every ball: the next player's **Start turn** also saves the previous turn if it's still running.
+- A player's turns (balls) within 15 minutes of each other add up to one game on the boards: peak is their highest heartbeat across all their balls. Change the window with `&turngap=20` (minutes) on the TV link.
+- If a game is running, players can tap **Put me up next**. Starting a turn takes that player off the Up next line.
+- The control page still works for everything.
 - Hide the QR code with `&qr=0` on the TV link. The stream viewer hides it unless you add `&qr=1`.
 
 ## Tips

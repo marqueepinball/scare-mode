@@ -288,15 +288,23 @@ function scare(amt, v) {
 /* ================= commands from the control page ================= */
 function command(m) {
   switch (m.t) {
-    case 'start':
+    case 'start': {
+      if (S.current) command({ t: 'end' }); // starting a new turn saves the one still running
       S.current = { id: Date.now().toString(36), name: (m.name || '').trim().slice(0, 24), ini: (m.ini || '').trim().toUpperCase().slice(0, 4), start: Date.now(), peak: 0, low: 999, sum: 0, n: 0 };
+      // Players rotate every ball. A player's turns within TURN_GAP_MS of their last one join that game.
+      const prev = [...S.games].reverse().find(g => pkey(g) === pkey(S.current));
+      if (prev && Date.now() - prev.at < TURN_GAP_MS) { S.current.cont = prev.id; S.current.ball = (prev.turns || 1) + 1; }
+      else S.current.ball = 1;
       if (m.upNext !== undefined) S.upNext = m.upNext;
       else S.upNext = dropFromQueue(S.upNext, S.current);
       hist.length = 0; save(); break;
+    }
     case 'end':
       if (S.current && S.current.n > 0) {
-        const c = S.current;
-        S.games.push({ id: c.id, name: c.name, ini: c.ini, peak: c.peak, low: c.low, avg: Math.round(c.sum / c.n), dur: Math.round((Date.now() - c.start) / 1000), at: Date.now() });
+        const c = S.current, dur = Math.round((Date.now() - c.start) / 1000);
+        const g = c.cont && S.games.find(x => x.id === c.cont);
+        if (g) Object.assign(g, mergeTurn(g, c), { dur: (g.dur || 0) + dur, at: Date.now() });
+        else S.games.push({ id: c.id, name: c.name, ini: c.ini, peak: c.peak, low: c.low, avg: Math.round(c.sum / c.n), sum: c.sum, n: c.n, turns: 1, dur, at: Date.now() });
       }
       S.current = null; save(); break;
     case 'cancel': S.current = null; save(); break;
@@ -308,6 +316,14 @@ function command(m) {
     case 'testScare': scare(30, (bpm || 80) + 30); break;
     case 'reload': location.reload(); break;
   }
+}
+
+/* A game is all of a player's turns (balls). Combine a turn into the game so far. */
+const TURN_GAP_MS = (Number(SM.qs.get('turngap')) || 15) * 60000;
+function mergeTurn(g, c) {
+  const n0 = g.n || 1, s0 = g.sum != null ? g.sum : (g.avg || 0) * n0;
+  const sum = s0 + (c.sum || 0), n = n0 + (c.n || 0);
+  return { peak: Math.max(g.peak || 0, c.peak || 0), low: Math.min(g.low || 999, c.low || 999), sum, n, avg: n ? Math.round(sum / n) : g.avg, turns: (g.turns || 1) + 1 };
 }
 
 /* "Up next" is a list like "OWL · KAT · Dani". Starting a game takes that player off it. */
@@ -336,8 +352,6 @@ function playerCommand(m, conn) {
   if ((m.t === 'start' || m.t === 'queue') && name && !S.roster.some(p => norm(p.name) === norm(name))) S.roster.push({ name, ini });
   if (m.t === 'start') {
     if (!name) return;
-    if (S.current && !m.takeover) { reply({ t: 'busy', current: S.current.name || S.current.ini }); save(); return; }
-    if (S.current) command({ t: 'end' });
     command({ t: 'start', name, ini });
     reply({ t: 'started', id: S.current.id });
   } else if (m.t === 'end') {
@@ -466,8 +480,12 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&am
 // for Most Scared, lowest peak for Ice Cold) and shows how many games they played.
 const pkey = r => ((r.name || '').trim().toLowerCase().replace(/\s+/g, ' ')) || ('#' + (r.ini || '').trim().toUpperCase());
 function renderBoard(el, asc) {
-  const games = S.games.map(g => ({ ...g }));
-  if (S.current && S.current.n > 0) games.push({ ...S.current, at: S.current.at || Date.now(), live: true });
+  let games = S.games.map(g => ({ ...g }));
+  if (S.current && S.current.n > 0) {
+    const c = S.current, g = c.cont && games.find(x => x.id === c.cont);
+    if (g) { games = games.filter(x => x !== g); games.push({ ...g, ...mergeTurn(g, c), live: true }); }
+    else games.push({ ...c, at: c.at || Date.now(), live: true });
+  }
   const better = (a, b) => asc ? a.peak < b.peak || (a.peak === b.peak && a.at < b.at) : a.peak > b.peak || (a.peak === b.peak && a.at < b.at);
   const by = new Map();
   for (const g of games) {
@@ -500,7 +518,7 @@ function renderAll() {
   $('cam').classList.toggle('idle', !c);
   $('qr').classList.toggle('hide', !!c || !SHOW_QR || !$('qrCode').firstChild);
   if (c) {
-    $('whoLabel').textContent = 'Now playing';
+    $('whoLabel').textContent = 'Now playing' + (c.ball > 1 ? ' · Turn ' + c.ball : '');
     $('whoName').innerHTML = esc(c.name || c.ini) + (c.name && c.ini ? `<i>${esc(c.ini)}</i>` : '');
     $('histTitle').textContent = 'This game';
   } else {

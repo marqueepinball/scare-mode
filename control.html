@@ -31,7 +31,7 @@ textarea{font:inherit;width:100%;min-height:160px;padding:12px;border-radius:6px
 </div>
 
 <div class="card" id="idleCard">
-  <h2>Next game</h2>
+  <h2>Next turn</h2>
   <label>Tap a player</label>
   <input id="rFind" autocomplete="off" placeholder="Search entrants" class="hide">
   <div class="roster" id="roster"></div>
@@ -40,7 +40,7 @@ textarea{font:inherit;width:100%;min-height:160px;padding:12px;border-radius:6px
   <input id="name" autocomplete="off" placeholder="Dani R.">
   <label for="ini">Initials (up to 4)</label>
   <input id="ini" autocomplete="off" maxlength="4" placeholder="DNR" style="text-transform:uppercase">
-  <div class="row" style="margin-top:12px"><button class="go" id="start">Start game</button></div>
+  <div class="row" style="margin-top:12px"><button class="go" id="start">Start turn</button></div>
 </div>
 
 <div class="card hide" id="liveCard">
@@ -48,7 +48,7 @@ textarea{font:inherit;width:100%;min-height:160px;padding:12px;border-radius:6px
   <div class="now" id="nowName"></div>
   <div class="bpmline"><div class="big" id="bpm">--</div><div class="muted">BPM now · peak <b id="peak">--</b> · <span id="time">0:00</span></div></div>
   <div class="row" style="margin-top:12px">
-    <button class="cool" id="end">End game &amp; save</button>
+    <button class="cool" id="end">Stop turn &amp; save</button>
     <button id="cancel">Discard</button>
   </div>
 </div>
@@ -73,7 +73,7 @@ textarea{font:inherit;width:100%;min-height:160px;padding:12px;border-radius:6px
 <div class="card">
   <h2>Up next (shown on TV)</h2>
   <div class="row"><input id="upNext" placeholder="OWL · KAT · RJS"><button id="saveNext" style="flex:0 0 auto">Set</button><button id="clearNext" style="flex:0 0 auto">Clear</button></div>
-  <p class="muted" style="margin:6px 0 0">Players join this line from the check-in page. Starting a game takes that player off it.</p>
+  <p class="muted" style="margin:6px 0 0">Players join this line from the check-in page. Starting a turn takes that player off it. A player's turns within 15 minutes add up to one game.</p>
 </div>
 
 <div class="card">

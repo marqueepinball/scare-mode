@@ -18,22 +18,22 @@
 </style>
 </head><body>
 <h1>Scare Mode</h1>
-<p class="sub">Pick your name, then start your game. <span class="pill" id="pTv"><i class="dot"></i><span>TV</span></span></p>
+<p class="sub">Pick your name. Tap Start turn when it's your ball, Stop turn when it drains. <span class="pill" id="pTv"><i class="dot"></i><span>TV</span></span></p>
 
 <!-- You are playing -->
 <div class="card hide" id="mineCard">
-  <h2>You're playing</h2>
+  <h2>Your turn</h2>
   <div class="now" id="mineName"></div>
   <div class="bpmline"><span class="big" id="bpm" style="font-size:72px">--</span> <span class="muted">BPM now · peak <b id="peak">--</b></span></div>
-  <p class="muted">Put the armband on. When your last ball drains, tap the button below so your heartbeat is saved.</p>
-  <button class="cool bigbtn" id="end">I'm done, save my game</button>
+  <p class="muted">Armband on. When your ball drains, tap <b>Stop turn</b> and pass the armband.</p>
+  <button class="go bigbtn" id="end" style="min-height:80px;font-size:26px">Stop turn</button>
 </div>
 
 <!-- Somebody else is playing -->
 <div class="card hide" id="busyCard">
-  <h2>Game in progress</h2>
+  <h2>Now playing</h2>
   <div class="now" id="busyName"></div>
-  <p class="muted" style="margin-bottom:0">Pick your name below and join the line. You can start as soon as this game is saved.</p>
+  <p class="muted" style="margin-bottom:0">Your ball next? Tapping Start turn saves their turn and starts yours.</p>
 </div>
 
 <div class="card" id="pickCard">
@@ -47,10 +47,9 @@
   </details>
   <p class="picked hide" id="pickedLine">Playing as <b id="pickedName"></b></p>
   <div style="display:grid;gap:10px;margin-top:10px">
-    <button class="go bigbtn" id="start" disabled>Start my game</button>
+    <button class="go bigbtn" id="start" disabled style="min-height:80px;font-size:26px">Start turn</button>
     <button id="queue" class="hide">Put me up next</button>
     <button id="unqueue" class="hide">Take me out of the line</button>
-    <button id="takeover" class="hide" style="font-size:13px">Last player forgot to finish? End their game and start mine</button>
   </div>
   <p class="muted" id="msg" style="margin:10px 0 0"></p>
 </div>
@@ -79,7 +78,6 @@ const link = SM.client({
     if (m.t === 'state') { S = m.state; render(); live(m.live); }
     else if (m.t === 'live') live(m.live);
     else if (m.t === 'started') { myGame = m.id; store.set(GK, m.id); $('msg').textContent = ''; render(); }
-    else if (m.t === 'busy') { $('msg').textContent = `${m.current || 'Someone'} is still playing. Join the line, or wait for their game to be saved.`; }
   }
 });
 function live(L) { if (L) $('bpm').textContent = L.bpm || '--'; }
@@ -98,7 +96,7 @@ function render() {
   $('mineCard').classList.toggle('hide', !mine);
   $('busyCard').classList.toggle('hide', !c || mine);
   $('pickCard').classList.toggle('hide', mine);
-  if (c) { $('peak').textContent = c.peak || '--'; $('mineName').textContent = c.name || c.ini; $('busyName').textContent = (c.name || c.ini) + ' is playing'; }
+  if (c) { $('peak').textContent = c.peak || '--'; $('mineName').textContent = (c.name || c.ini) + (c.ball > 1 ? ' · turn ' + c.ball : ''); $('busyName').textContent = (c.name || c.ini) + (c.ball > 1 ? ' · turn ' + c.ball : ''); }
 
   const roster = S.roster || [];
   const q = norm($('find').value);
@@ -114,11 +112,9 @@ function render() {
   $('pickedLine').classList.toggle('hide', !me);
   if (me) $('pickedName').textContent = me.name;
   const busy = !!c, queued = inQueue(me);
-  $('start').disabled = !me || busy;
-  $('start').textContent = busy ? 'Wait for the current game' : 'Start my game';
-  $('queue').classList.toggle('hide', !me || queued || !busy && !queue().length);
+  $('start').disabled = !me;
+  $('queue').classList.toggle('hide', !me || queued || !busy);
   $('unqueue').classList.toggle('hide', !me || !queued);
-  $('takeover').classList.toggle('hide', !me || !busy);
 
   const ql = queue();
   $('nextCard').classList.toggle('hide', !ql.length);
@@ -132,11 +128,6 @@ function need() { if (!link.isConnected()) { $('msg').textContent = 'Not connect
 $('start').onclick = () => { if (need()) { $('msg').textContent = 'Starting...'; link.send({ t: 'start', name: me.name, ini: me.ini }); } };
 $('queue').onclick = () => { if (need()) link.send({ t: 'queue', name: me.name, ini: me.ini }); };
 $('unqueue').onclick = () => { if (need()) link.send({ t: 'unqueue', name: me.name, ini: me.ini }); };
-$('takeover').onclick = () => {
-  if (!need() || !S || !S.current) return;
-  if (!confirm(`End ${S.current.name || S.current.ini}'s game (it will be saved) and start yours?`)) return;
-  link.send({ t: 'start', name: me.name, ini: me.ini, takeover: true });
-};
 $('end').onclick = () => { if (myGame) link.send({ t: 'end', id: myGame }); };
 SM.keepAwake();
 </script>
