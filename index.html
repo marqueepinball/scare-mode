@@ -17,6 +17,7 @@
   <button data-p="field.html">Playfield cam phone</button>
   <button data-p="control.html">Control (your phone)</button>
   <button data-p="display.html">TV display</button>
+  <button data-p="display.html" data-q="&viewer=1">Stream viewer (OBS / YouTube)</button>
 </div>
 <p class="muted">For OptiSigns, add a Web Page app pointing at the TV display link shown after you pick it, for example <code id="ex"></code></p>
 <script>
@@ -25,6 +26,6 @@ r.value = new URLSearchParams(location.search).get('room') || localStorage.getIt
 const clean = () => r.value.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24) || 'marquee';
 const ex = () => document.getElementById('ex').textContent = new URL('display.html?room=' + clean(), location.href).href;
 r.oninput = ex; ex();
-document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { location.href = b.dataset.p + '?room=' + clean(); });
+document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { location.href = b.dataset.p + '?room=' + clean() + (b.dataset.q || ''); });
 </script>
 </body></html>
