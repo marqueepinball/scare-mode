@@ -45,6 +45,7 @@ ol.board li:first-child{background:var(--crypt-2)}
 ol.board .rk{font-family:var(--font-num);font-weight:700;color:var(--ash);font-size:26px}
 ol.board .ini{font-family:var(--font-num);font-weight:900;font-size:30px;letter-spacing:.12em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 ol.board .ini em{font-style:normal;font-family:var(--font-body);font-weight:500;font-size:20px;letter-spacing:0;color:var(--ash);margin-left:10px}
+ol.board .plays{font-family:var(--font-body);font-weight:700;font-size:18px;letter-spacing:0;color:var(--ember);margin-left:8px}
 ol.board .v{font-family:var(--font-num);font-weight:700;font-size:32px}
 ol.board .v small{font-size:18px;color:var(--ash);margin-left:4px;font-weight:500}
 ol.board .empty{color:var(--ash);font-size:22px;display:block;padding:8px 12px;background:none}
@@ -143,13 +144,13 @@ footer .lab{font-family:var(--font-num);font-weight:900;font-size:28px;letter-sp
     <section class="leaders">
       <div class="panel hi">
         <div class="ptitle"><h2>Most Scared</h2><small>Highest</small></div>
-        <div class="rule">Ranked by highest peak heartbeat in a single game</div>
+        <div class="rule">Each player's best game · highest peak heartbeat</div>
         <ol class="board" id="hiBoard"></ol>
         <div class="prize"><span>Prize</span><b id="prizeHi">Scream Queen trophy</b></div>
       </div>
       <div class="panel lo">
         <div class="ptitle"><h2>Ice Cold</h2><small>Lowest</small></div>
-        <div class="rule">Ranked by lowest peak heartbeat in a single game</div>
+        <div class="rule">Each player's best game · lowest peak heartbeat</div>
         <ol class="board" id="loBoard"></ol>
         <div class="prize"><span>Prize</span><b id="prizeLo">Nerves of Steel trophy</b></div>
       </div>
@@ -407,9 +408,22 @@ setInterval(() => {
 
 /* ================= rendering ================= */
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// One row per player: a returning player keeps their best game (highest peak
+// for Most Scared, lowest peak for Ice Cold) and shows how many games they played.
+const pkey = r => ((r.name || '').trim().toLowerCase().replace(/\s+/g, ' ')) || ('#' + (r.ini || '').trim().toUpperCase());
 function renderBoard(el, asc) {
-  const all = S.games.map(g => ({ ...g }));
-  if (S.current && S.current.n > 0) all.push({ ...S.current, live: true });
+  const games = S.games.map(g => ({ ...g }));
+  if (S.current && S.current.n > 0) games.push({ ...S.current, at: S.current.at || Date.now(), live: true });
+  const better = (a, b) => asc ? a.peak < b.peak || (a.peak === b.peak && a.at < b.at) : a.peak > b.peak || (a.peak === b.peak && a.at < b.at);
+  const by = new Map();
+  for (const g of games) {
+    const k = pkey(g), p = by.get(k);
+    if (!p) { by.set(k, { best: g, plays: 1, live: !!g.live, name: g.name, ini: g.ini }); continue; }
+    p.plays++; if (g.live) p.live = true;
+    if (better(g, p.best)) p.best = g;
+    if (g.ini) p.ini = g.ini; if (g.name) p.name = g.name;
+  }
+  const all = [...by.values()].map(p => ({ ...p.best, name: p.name || '', ini: p.ini || '', plays: p.plays, live: p.live }));
   all.sort((a, b) => asc ? a.peak - b.peak || a.at - b.at : b.peak - a.peak || a.at - b.at);
   if (!all.length) { el.innerHTML = '<li class="empty">No games yet</li>'; return; }
   const li = all.findIndex(r => r.live);
@@ -418,7 +432,8 @@ function renderBoard(el, asc) {
     const rk = all.indexOf(r) + 1;
     const tag = r.ini || r.name.slice(0, 3).toUpperCase();
     const nm = r.ini && r.name ? `<em>${esc(r.name)}</em>` : '';
-    return `<li class="${r.live ? 'live' : ''}"><span class="rk">${rk}</span><span class="ini">${esc(tag)}${nm}${r.live ? '<span class="livetag">LIVE</span>' : ''}</span><span class="v">${r.peak}<small>bpm</small></span></li>`;
+    const plays = r.plays > 1 ? `<span class="plays">×${r.plays}</span>` : '';
+    return `<li class="${r.live ? 'live' : ''}"><span class="rk">${rk}</span><span class="ini">${esc(tag)}${nm}${plays}${r.live ? '<span class="livetag">LIVE</span>' : ''}</span><span class="v">${r.peak}<small>bpm</small></span></li>`;
   }).join('');
 }
 function renderAll() {
