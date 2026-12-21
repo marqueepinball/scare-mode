@@ -118,7 +118,7 @@ textarea{font:inherit;width:100%;min-height:160px;padding:12px;border-radius:6px
 <p class="muted">Page links for this room: <a id="lFace">Face cam</a> · <a id="lField">Playfield cam</a> · <a id="lTv">TV display</a> · <a id="lPlay">Player check-in</a></p>
 
 <script src="vendor/peerjs.min.js"></script>
-<script src="common.js"></script>
+<script src="common.js?v=13"></script>
 <script>
 const $ = id => document.getElementById(id);
 $('room').textContent = SM.room; $('room2').textContent = SM.room;
@@ -160,6 +160,7 @@ function live(L) {
 const QNAME = { low: 'Low', med: 'Medium', high: 'High', max: 'Max' };
 let qAsked = null, qAskedAt = 0;
 function qLive(L) {
+  if (!('fieldQWant' in L)) { $('qInfo').textContent = 'The TV is still on the old page. Tap Reload TV page (bottom of this page) and wait for the TV to come back.'; return; }
   const want = L.fieldQWant || 'low';
   [...$('qBtns').children].forEach(b => b.classList.toggle('sel', b.dataset.q === want));
   let t;
@@ -175,6 +176,7 @@ function qLive(L) {
 $('qBtns').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   qAsked = b.dataset.q; qAskedAt = Date.now();
+  [...$('qBtns').children].forEach(x => x.classList.toggle('sel', x === b));
   link.send({ t: 'fieldQ', v: b.dataset.q });
 };
 
