@@ -304,6 +304,17 @@ let peer = null;
 const conns = new Map(); // conn -> {role, lastSeen}
 const calls = {};        // role -> MediaConnection
 const linkSeen = { face: 0, field: 0, control: 0 };
+// Camera picture transform: digital zoom from either phone, plus flip / rotate for the playfield cam
+const camZoom = { face: 1, field: 1 };
+let fieldFlip = '';
+function camTransform(role) {
+  const v = role === 'face' ? $('faceVid') : $('fieldVid');
+  const z = camZoom[role];
+  let sx = z, sy = z;
+  if (role === 'face' && v.classList.contains('mirror')) sx = -sx;
+  if (role === 'field') { if (fieldFlip === 'v' || fieldFlip === '180') sy = -sy; if (fieldFlip === 'h' || fieldFlip === '180') sx = -sx; }
+  v.style.transform = sx === 1 && sy === 1 ? '' : `scale(${sx}, ${sy})`;
+}
 
 const netBanner = document.createElement('div');
 netBanner.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:99;padding:14px 20px;font:700 22px/1.3 system-ui,sans-serif;background:#b3001e;color:#fff;text-align:center;display:none';
@@ -335,12 +346,8 @@ function startPeer() {
       if (VIEWER && (role === 'control' || role === 'viewer' || m.t === 'hr' || m.t === 'band')) return;
       if (role === 'face' && m.t === 'hr') { onHr(m.bpm); try { conn.send({ t: 'gotHr', bpm: m.bpm, tv: TVCODE }); } catch (e) {} }
       else if (role === 'face' && m.t === 'band' && !m.ok) lastHr = 0;
-      else if ((role === 'face' || role === 'field') && m.t === 'zoom') {
-        const z = Math.max(1, Math.min(4, Number(m.v) || 1));
-        const v = role === 'face' ? $('faceVid') : $('fieldVid');
-        const flip = role === 'face' && v.classList.contains('mirror');
-        v.style.transform = z === 1 ? '' : `scale(${flip ? -z : z}, ${z})`;
-      }
+      else if ((role === 'face' || role === 'field') && m.t === 'zoom') { camZoom[role] = Math.max(1, Math.min(4, Number(m.v) || 1)); camTransform(role); }
+      else if (role === 'field' && m.t === 'flip') { fieldFlip = ['v', 'h', '180'].includes(m.v) ? m.v : ''; camTransform('field'); }
       else if (role === 'field' && m.t === 'orient') $('pip').classList.toggle('landscape', m.v === 'landscape');
       else if (role === 'control') command(m);
     });
