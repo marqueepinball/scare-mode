@@ -123,6 +123,66 @@ footer .lab{font-family:var(--font-num);font-weight:900;font-size:28px;letter-sp
 .links i{display:block;width:12px;height:12px;border-radius:50%;background:#3a2f3f}
 .links i.on{background:var(--ecto);box-shadow:0 0 6px var(--ecto)}
 #roomtag{position:absolute;right:44px;bottom:6px;font-family:var(--font-mono);font-size:16px;color:#8a7f8f;letter-spacing:.1em}
+/* ===== Three-screen wall (?screens=3): one 1920x1080 image split across three stitched screens.
+   Three equal columns with a wide gutter on each seam (1/3 and 2/3) so nothing sits under a bezel.
+   Left: playfield cam + condensed leaderboards. Middle: face cam + scare log. Right: heartbeat.
+   &tall=1: playfield fills the whole left screen; leaderboards move under the heartbeat.
+   &gap=N sets the seam gutter in px (default 120). &seams=1 draws the seam lines for lining up. */
+body.s3 #stage{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:110px minmax(0,1fr) 72px;gap:24px var(--gap,120px)}
+body.s3 header,body.s3 main{display:contents}
+body.s3 .mark{grid-area:1/1;align-self:center}
+body.s3 .event{grid-area:1/2;align-self:center}
+body.s3 .meta{grid-area:1/3;align-self:center}
+body.s3 .event .eyebrow{font-size:15px;letter-spacing:.18em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.s3 .event .name{font-size:34px;line-height:1.05;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+body.s3 #cam{grid-area:2/2}
+body.s3 footer{grid-area:3/2;grid-template-columns:auto 1fr auto;padding:0 18px;gap:16px}
+body.s3 footer .lab{font-size:24px}
+body.s3 .log{font-size:20px}
+body.s3 .next{display:none}
+body.s3 .s3left{grid-area:2/1/4/2;display:flex;flex-direction:column;gap:24px;min-height:0}
+body.s3 .heart{grid-area:2/3/4/4}
+/* face cam in a tall middle column */
+body.s3 .osd{font-size:16px}
+body.s3 .osd.tl{top:34px;left:40px}body.s3 .osd.tr{top:34px;right:40px}
+body.s3 .corner{width:40px;height:40px;border-width:3px}
+body.s3 .c1{top:16px;left:16px}body.s3 .c2{top:16px;right:16px}body.s3 .c3{bottom:16px;left:16px}body.s3 .c4{bottom:16px;right:16px}
+body.s3 .nameplate{flex-direction:column;align-items:stretch;gap:14px;padding:60px 30px 26px}
+body.s3 .who b{font-size:56px}
+body.s3 .game{justify-content:flex-start;text-align:left}
+body.s3 .spike{font-size:64px}
+/* playfield cam as its own panel (whole picture shown, never cropped) */
+body.s3 .pip{position:relative;left:auto;bottom:auto;width:auto;height:auto;flex:1;min-height:0;border:1px solid var(--line);border-radius:6px;box-shadow:none}
+body.s3 .pip.landscape{width:auto;height:auto}
+body.s3 .pip video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;background:#000}
+body.s3 .pip .osd{font-size:16px;top:12px;left:12px}
+body.s3 .pip .nosig{font-size:22px;letter-spacing:.3em}
+/* condensed leaderboards, side by side */
+body.s3 .leaders{flex-direction:row;gap:18px;flex:none}
+body.s3 .leaders .panel{flex:1 1 0;min-width:0;padding:16px 16px 14px}
+body.s3 .leaders .ptitle h2{font-size:30px}
+body.s3 .leaders .ptitle small,body.s3 .leaders .rule,body.s3 .leaders .prize span{display:none}
+body.s3 .leaders ol.board{margin-top:10px;gap:3px}
+body.s3 .leaders ol.board li{grid-template-columns:22px 1fr auto;gap:8px;padding:2px 8px;font-size:20px}
+body.s3 .leaders ol.board .rk{font-size:22px}
+body.s3 .leaders ol.board .ini{font-size:25px;letter-spacing:.08em}
+body.s3 .leaders ol.board .ini em{display:none}
+body.s3 .leaders ol.board .plays{font-size:15px;margin-left:5px}
+body.s3 .leaders .livetag{font-size:12px;padding:1px 5px;margin-left:6px}
+body.s3 .leaders ol.board .v{font-size:27px}
+body.s3 .leaders ol.board .v small{display:none}
+body.s3 .leaders ol.board .empty{font-size:18px;padding:6px 4px}
+body.s3 .leaders .prize{font-size:16px;padding-top:10px}
+body.s3 .leaders .prize b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* &tall=1 */
+body.s3.tall .pip{grid-area:2/1/4/2}
+body.s3.tall .s3right{grid-area:2/3/4/4;display:flex;flex-direction:column;gap:24px;min-height:0}
+body.s3.tall .heart{flex:1}
+body.s3.tall .heart .sub,body.s3.tall .heart .hist{display:none}
+body.s3.tall .heart .stats{margin-top:auto}
+#seams{position:absolute;inset:0;pointer-events:none;z-index:50;display:none}
+#seams i{position:absolute;top:0;bottom:0;width:2px;background:#0ff;opacity:.8}
+body.seams #seams{display:block}
 @media (prefers-reduced-motion:reduce){.rec{animation:none}.cam.scared .flash,.cam .flash,.spike{transition:none!important}}
 </style>
 </head><body>
@@ -219,6 +279,28 @@ function fit() { const s = Math.min(innerWidth / 1920, innerHeight / 1080); stag
 addEventListener('resize', fit); fit();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (SM.qs.get('mirror') === '0') $('faceVid').classList.remove('mirror');
+// Three-screen wall (?screens=3): rearrange into three columns that each land on one screen.
+const S3 = SM.qs.get('screens') === '3';
+if (S3) {
+  const tall = SM.qs.get('tall') === '1';
+  document.body.classList.add('s3');
+  if (tall) document.body.classList.add('tall');
+  stage.querySelector('.osd.tl').textContent = 'CAM 1 · PLAYER FACE';
+  const g = parseInt(SM.qs.get('gap'), 10);
+  if (g >= 0 && g <= 400) stage.style.setProperty('--gap', g + 'px');
+  const mk = cls => { const d = document.createElement('div'); d.className = cls; return d; };
+  const main = stage.querySelector('main'), leaders = stage.querySelector('.leaders'), heart = stage.querySelector('.heart');
+  if (tall) {
+    main.appendChild($('pip'));
+    const right = mk('s3right'); right.append(heart, leaders); main.appendChild(right);
+  } else {
+    const left = mk('s3left'); left.append($('pip'), leaders); main.prepend(left);
+  }
+  if (SM.qs.get('seams') === '1') {
+    document.body.classList.add('seams');
+    const s = mk(''); s.id = 'seams'; s.innerHTML = '<i style="left:639px"></i><i style="left:1279px"></i>'; stage.appendChild(s);
+  }
+}
 const TVCODE = Math.random().toString(36).slice(2, 5).toUpperCase();
 // Viewer mode (?viewer=1): a read-only mirror of the TV for streaming (OBS).
 // It gets game state + heartbeat from the TV and video straight from the phones.
@@ -437,7 +519,8 @@ function renderBoard(el, asc) {
   all.sort((a, b) => asc ? a.peak - b.peak || a.at - b.at : b.peak - a.peak || a.at - b.at);
   if (!all.length) { el.innerHTML = '<li class="empty">No games yet</li>'; return; }
   const li = all.findIndex(r => r.live);
-  const rows = li < 0 || li < 6 ? all.slice(0, 6) : all.slice(0, 5).concat([all[li]]);
+  const N = S3 ? 4 : 6; // condensed boards on the three-screen wall
+  const rows = li < 0 || li < N ? all.slice(0, N) : all.slice(0, N - 1).concat([all[li]]);
   el.innerHTML = rows.map(r => {
     const rk = all.indexOf(r) + 1;
     const tag = r.ini || r.name.slice(0, 3).toUpperCase();
