@@ -31,6 +31,20 @@
   </select>
 </div>
 
+<div class="card">
+  <h2>Crop to the playfield</h2>
+  <p class="muted" style="margin:0 0 8px">The TV and stream show only what is inside the red box. Drag the box or its corners to fit the playfield, or draw a new one. It saves by itself.</p>
+  <canvas id="cropCv" style="width:100%;display:block;border-radius:8px;background:#000;touch-action:none"></canvas>
+  <div class="row" style="margin-top:10px">
+    <button id="cropAuto" class="cool">Auto-find playfield</button>
+    <button id="cropSnap">New snapshot</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button id="cropOff">Show whole picture</button>
+  </div>
+  <p class="muted" id="cropMsg" style="margin:8px 0 0"></p>
+</div>
+
 <script src="vendor/peerjs.min.js"></script>
 <script src="common.js"></script>
 <script>
@@ -42,8 +56,8 @@ function pill(el, cls, text) { el.className = 'pill ' + cls; el.querySelector('s
 const link = SM.cameraLinks({
   role: 'field',
   getStream: () => stream,
-  onStatus: s => { pill($('tvPill'), s.startsWith('connected') ? 'ok' : 'warn', 'TV: ' + s); if (s === 'connected') { sendOrient(); zoom && zoom.send(); } },
-  onViewerStatus: s => { const on = s.startsWith('connected'); pill($('streamPill'), on ? 'ok' : '', on ? 'Stream: sending to viewer' : 'Stream: no viewer open'); if (on) { sendOrient(); zoom && zoom.send(); } },
+  onStatus: s => { pill($('tvPill'), s.startsWith('connected') ? 'ok' : 'warn', 'TV: ' + s); if (s === 'connected') { sendOrient(); zoom && zoom.send(); sendCrop(); } },
+  onViewerStatus: s => { const on = s.startsWith('connected'); pill($('streamPill'), on ? 'ok' : '', on ? 'Stream: sending to viewer' : 'Stream: no viewer open'); if (on) { sendOrient(); zoom && zoom.send(); sendCrop(); } },
 });
 function sendOrient() { link.send({ t: 'orient', v: $('orient').value }); }
 $('orient').value = localStorage.getItem('sm-field-orient') || 'portrait';
@@ -72,11 +86,139 @@ async function startCam() {
     listCams();
     link.restream();
     zoom.apply();
+    setTimeout(snapshot, 1200);
   } catch (e) { alert('Camera failed: ' + e.message); }
 }
 const zoom = SM.zoomControl({ role: 'field', getStream: () => stream, link, preview: $('preview'), after: $('startCam').parentNode, mirror: false });
 $('startCam').onclick = startCam;
 $('camSel').onchange = startCam;
+
+/* ===== Crop to the playfield =====
+   The box is kept in 0-1 units of the camera's own picture (what this phone films, before the TV
+   flips it), with the picture's shape, so the TV and the stream viewer can show just that part. */
+const CROP_KEY = 'sm-field-crop-' + SM.room;
+let crop = null;
+try { crop = JSON.parse(localStorage.getItem(CROP_KEY) || 'null'); } catch (e) {}
+const cv = $('cropCv'), cx = cv.getContext('2d');
+let snap = null; // canvas holding the last frame
+function sendCrop() { link.send({ t: 'crop', v: crop }); }
+function saveCrop() {
+  try { localStorage.setItem(CROP_KEY, JSON.stringify(crop)); } catch (e) {}
+  sendCrop(); cropText();
+}
+function cropText() {
+  $('cropMsg').textContent = crop ? `Crop on: the TV shows ${Math.round(crop.w * 100)}% × ${Math.round(crop.h * 100)}% of the picture.` : 'No crop: the TV shows the whole picture.';
+}
+function snapshot() {
+  const v = $('preview');
+  if (!v.videoWidth) { $('cropMsg').textContent = 'Start the camera first.'; return false; }
+  snap = document.createElement('canvas');
+  snap.width = v.videoWidth; snap.height = v.videoHeight;
+  snap.getContext('2d').drawImage(v, 0, 0);
+  const ar = snap.width / snap.height;
+  // the box belongs to one picture shape; drop it if the phone has turned
+  if (crop && crop.ar && Math.abs(ar - crop.ar) / crop.ar > 0.08) { crop = null; saveCrop(); }
+  draw(); return true;
+}
+function draw() {
+  if (!snap) return;
+  const W = cv.clientWidth || 300, H = Math.round(W * snap.height / snap.width), d = devicePixelRatio || 1;
+  if (cv.width !== Math.round(W * d) || cv.height !== Math.round(H * d)) { cv.width = Math.round(W * d); cv.height = Math.round(H * d); cv.style.height = H + 'px'; }
+  cx.setTransform(d, 0, 0, d, 0, 0);
+  cx.drawImage(snap, 0, 0, W, H);
+  if (!crop) return;
+  const x = crop.x * W, y = crop.y * H, w = crop.w * W, h = crop.h * H;
+  cx.fillStyle = 'rgba(0,0,0,.6)';
+  cx.fillRect(0, 0, W, y); cx.fillRect(0, y + h, W, H - y - h); cx.fillRect(0, y, x, h); cx.fillRect(x + w, y, W - x - w, h);
+  cx.strokeStyle = '#ff2a45'; cx.lineWidth = 3; cx.strokeRect(x, y, w, h);
+  cx.fillStyle = '#ff2a45';
+  [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].forEach(([a, b]) => cx.fillRect(a - 9, b - 9, 18, 18));
+}
+// drag: a corner resizes, inside moves, outside draws a new box
+let drag = null;
+function pt(e) { const r = cv.getBoundingClientRect(); return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)), r }; }
+cv.addEventListener('pointerdown', e => {
+  if (!snap && !snapshot()) return;
+  const p = pt(e); cv.setPointerCapture(e.pointerId);
+  const tolX = 28 / p.r.width, tolY = 28 / p.r.height;
+  if (crop) {
+    const cs = { nw: [crop.x, crop.y], ne: [crop.x + crop.w, crop.y], sw: [crop.x, crop.y + crop.h], se: [crop.x + crop.w, crop.y + crop.h] };
+    for (const k in cs) if (Math.abs(p.x - cs[k][0]) < tolX && Math.abs(p.y - cs[k][1]) < tolY) { drag = { mode: k, start: p, orig: { ...crop } }; return; }
+    if (p.x > crop.x && p.x < crop.x + crop.w && p.y > crop.y && p.y < crop.y + crop.h) { drag = { mode: 'move', start: p, orig: { ...crop } }; return; }
+  }
+  drag = { mode: 'new', start: p };
+});
+cv.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const p = pt(e), o = drag.orig, ar = snap.width / snap.height, MIN = 0.1;
+  let x1, y1, x2, y2;
+  if (drag.mode === 'new') { x1 = Math.min(drag.start.x, p.x); x2 = Math.max(drag.start.x, p.x); y1 = Math.min(drag.start.y, p.y); y2 = Math.max(drag.start.y, p.y); }
+  else if (drag.mode === 'move') {
+    const dx = Math.max(-o.x, Math.min(1 - o.x - o.w, p.x - drag.start.x)), dy = Math.max(-o.y, Math.min(1 - o.y - o.h, p.y - drag.start.y));
+    x1 = o.x + dx; y1 = o.y + dy; x2 = x1 + o.w; y2 = y1 + o.h;
+  } else {
+    x1 = o.x; y1 = o.y; x2 = o.x + o.w; y2 = o.y + o.h;
+    if (drag.mode.includes('w')) x1 = Math.min(p.x, x2 - MIN); else x2 = Math.max(p.x, x1 + MIN);
+    if (drag.mode.includes('n')) y1 = Math.min(p.y, y2 - MIN); else y2 = Math.max(p.y, y1 + MIN);
+  }
+  if (x2 - x1 < MIN || y2 - y1 < MIN) { if (drag.mode === 'new') return; }
+  crop = { x: x1, y: y1, w: x2 - x1, h: y2 - y1, ar };
+  draw();
+});
+function endDrag() { if (!drag) return; drag = null; if (crop) { const r = n => Math.round(n * 1000) / 1000; crop = { x: r(crop.x), y: r(crop.y), w: r(crop.w), h: r(crop.h), ar: r(crop.ar) }; } saveCrop(); draw(); }
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
+addEventListener('resize', draw);
+
+/* Auto-find: in a dark arcade the lit playfield is the biggest bright area in the picture.
+   Shrink the frame, keep the brighter pixels, take the biggest connected patch, then trim
+   rows/columns that are mostly dark (side rails, glare). Only a starting point: adjust by hand. */
+function findPlayfield(src) {
+  const W = 120, H = Math.max(8, Math.round(W * src.height / src.width));
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, W, H);
+  const px = g.getImageData(0, 0, W, H).data, N = W * H, lum = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const r = px[i * 4], gg = px[i * 4 + 1], b = px[i * 4 + 2];
+    lum[i] = 0.5 * (0.299 * r + 0.587 * gg + 0.114 * b) + 0.5 * Math.max(r, gg, b); // colour counts as lit too
+  }
+  // Otsu threshold
+  const hist = new Array(256).fill(0); for (let i = 0; i < N; i++) hist[Math.min(255, lum[i] | 0)]++;
+  let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+  let sB = 0, wB = 0, best = 0, th = 60;
+  for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = N - wB; if (!wF) break; sB += t * hist[t]; const d = sB / wB - (sum - sB) / wF, v = wB * wF * d * d; if (v > best) { best = v; th = t; } }
+  let m = new Uint8Array(N); for (let i = 0; i < N; i++) m[i] = lum[i] > th ? 1 : 0;
+  // close small gaps (inserts, dark plastics): dilate twice, erode twice
+  const morph = (a, dil) => { const o = new Uint8Array(N); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let v = dil ? 0 : 1; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; const q = X < 0 || Y < 0 || X >= W || Y >= H ? (dil ? 0 : 1) : a[Y * W + X]; if (dil ? q : !q) v = dil ? 1 : 0; } o[y * W + x] = v; } return o; };
+  m = morph(morph(m, 1), 1); m = morph(morph(m, 0), 0);
+  // biggest connected patch
+  const lab = new Int32Array(N).fill(-1); let bestId = -1, bestN = 0; const stack = [];
+  for (let i = 0; i < N; i++) {
+    if (!m[i] || lab[i] >= 0) continue;
+    let n = 0; stack.push(i); lab[i] = i;
+    while (stack.length) { const j = stack.pop(); n++; const x = j % W, y = (j / W) | 0; [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= W || Y >= H) return; const k = Y * W + X; if (m[k] && lab[k] < 0) { lab[k] = i; stack.push(k); } }); }
+    if (n > bestN) { bestN = n; bestId = i; }
+  }
+  if (bestN < N * 0.08) return null;
+  // trim rows/columns where the patch covers less than a third of its own width/height
+  const rows = new Array(H).fill(0), cols = new Array(W).fill(0);
+  for (let i = 0; i < N; i++) if (lab[i] === bestId) { rows[(i / W) | 0]++; cols[i % W]++; }
+  const span = (a, len) => { const mx = Math.max(...a); let s = 0, e = len - 1; while (s < e && a[s] < mx / 3) s++; while (e > s && a[e] < mx / 3) e--; return [s, e + 1]; };
+  const [x1, x2] = span(cols, W), [y1, y2] = span(rows, H);
+  const pad = 0.015, r = n => Math.round(n * 1000) / 1000;
+  const x = Math.max(0, x1 / W - pad), y = Math.max(0, y1 / H - pad), w = Math.min(1, x2 / W + pad) - x, h = Math.min(1, y2 / H + pad) - y;
+  if (w < 0.15 || h < 0.15) return null;
+  return { x: r(x), y: r(y), w: r(w), h: r(h), ar: r(src.width / src.height) };
+}
+$('cropAuto').onclick = () => {
+  if (!snapshot()) return;
+  const f = findPlayfield(snap);
+  if (!f) { $('cropMsg').textContent = 'Could not find the playfield. Draw the box by hand.'; return; }
+  crop = f; saveCrop(); draw();
+};
+$('cropSnap').onclick = () => snapshot();
+$('cropOff').onclick = () => { crop = null; saveCrop(); draw(); };
+cropText();
 
 SM.keepAwake();
 // iPhone/iPod: the camera can stop when the screen locks or Safari is backgrounded
