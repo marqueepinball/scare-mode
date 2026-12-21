@@ -39,9 +39,37 @@ $('room').textContent = SM.room;
 let stream = null;
 function pill(el, cls, text) { el.className = 'pill ' + cls; el.querySelector('span').textContent = text; }
 
+// Picture quality: remembered on this phone, and changed live from the control page (via the TV)
+if (!SM.qs.get('q')) SM.setQuality(localStorage.getItem('sm-field-q') || 'low');
+let qBusy = false;
+async function setQuality(q) {
+  if (!SM.Q[q] || qBusy) return;
+  if (q === SM.getQuality()) { link.send({ t: 'quality', v: q }); return; }
+  qBusy = true;
+  SM.setQuality(q);
+  try { localStorage.setItem('sm-field-q', q); } catch (e) {}
+  const t = stream && stream.getVideoTracks()[0];
+  if (!t || t.readyState === 'ended') { link.send({ t: 'quality', v: q }); qBusy = false; return; } // camera not up yet: it starts at this quality
+  let ok = false;
+  if (t && t.applyConstraints) {
+    try {
+      const want = SM.videoSize().height.ideal;
+      await t.applyConstraints(SM.videoSize());
+      const h = Math.min(t.getSettings().height || 0, t.getSettings().width || 0);
+      // portrait phones report width/height swapped, so compare the short side
+      ok = h >= Math.min(want, 360) * 0.9 && Math.abs(h - want) <= want * 0.35;
+    } catch (e) {}
+  }
+  if (ok) { link.recap(); await zoom.apply(); }
+  else await startCam(); // camera would not resize in place: restart it (TV blanks for a few seconds)
+  link.send({ t: 'quality', v: q });
+  qBusy = false;
+}
+
 const link = SM.cameraLinks({
   role: 'field',
   getStream: () => stream,
+  onMessage: m => { if (m.t === 'quality') setQuality(m.v); },
   onStatus: s => { pill($('tvPill'), s.startsWith('connected') ? 'ok' : 'warn', 'TV: ' + s); if (s === 'connected') { sendOrient(); zoom && zoom.send(); } },
   onViewerStatus: s => { const on = s.startsWith('connected'); pill($('streamPill'), on ? 'ok' : '', on ? 'Stream: sending to viewer' : 'Stream: no viewer open'); if (on) { sendOrient(); zoom && zoom.send(); } },
 });

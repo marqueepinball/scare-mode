@@ -410,6 +410,7 @@ function command(m) {
     case 'roster': S.roster = cleanRoster(m.roster); save(); break;
     case 'testScare': scare(30, (bpm || 80) + 30); break;
     case 'reload': location.reload(); break;
+    case 'fieldQ': if (SM.Q[m.v]) { S.fieldQ = m.v; save(); toField({ t: 'quality', v: m.v }); } break;
   }
 }
 
@@ -504,6 +505,7 @@ function startPeer() {
     conn.on('open', () => {
       conns.set(conn, { role, lastSeen: Date.now() });
       if (STATE_ROLES.includes(role)) conn.send({ t: 'state', state: S, live: liveInfo() });
+      if (role === 'field' && !VIEWER) { fieldQNow = null; try { conn.send({ t: 'quality', v: S.fieldQ || 'low' }); } catch (e) {} }
     });
     conn.on('data', m => {
       const info = conns.get(conn); if (info) info.lastSeen = Date.now();
@@ -513,6 +515,7 @@ function startPeer() {
       if (role === 'face' && m.t === 'hr') { onHr(m.bpm); try { conn.send({ t: 'gotHr', bpm: m.bpm, tv: TVCODE }); } catch (e) {} }
       else if (role === 'face' && m.t === 'band' && !m.ok) lastHr = 0;
       else if ((role === 'face' || role === 'field') && m.t === 'zoom') { camZoom[role] = Math.max(1, Math.min(4, Number(m.v) || 1)); camTransform(role); }
+      else if (role === 'field' && m.t === 'quality') { fieldQNow = m.v; fieldQAt = Date.now(); }
       else if (role === 'field' && m.t === 'orient') $('pip').classList.toggle('landscape', m.v === 'landscape');
       else if (role === 'control') command(m);
       else if (role === 'player' && !VIEWER) playerCommand(m, conn);
@@ -535,9 +538,19 @@ function startPeer() {
 }
 startPeer();
 
+/* Playfield cam quality: the control page picks it, the TV passes it to the phone.
+ * fieldQNow is what the phone confirmed; an older phone page never answers. */
+let fieldQNow = null, fieldQAt = 0;
+function toField(msg) {
+  for (const [c, i] of conns) if (i.role === 'field' && c.open) { try { c.send(msg); } catch (e) {} }
+}
 function liveInfo() {
   const now = Date.now();
-  return { bpm: hrFresh() ? bpm : null, face: now - linkSeen.face < 7000 && !!calls.face, field: now - linkSeen.field < 7000 && !!calls.field, band: hrFresh() };
+  const fv = $('fieldVid');
+  const field = now - linkSeen.field < 7000 && !!calls.field;
+  return { bpm: hrFresh() ? bpm : null, face: now - linkSeen.face < 7000 && !!calls.face, field, band: hrFresh(),
+    fieldRes: field && fv && fv.videoWidth ? fv.videoWidth + '×' + fv.videoHeight : '',
+    fieldQ: field ? fieldQNow : null, fieldQWant: S.fieldQ || 'low' };
 }
 function broadcast() {
   if (VIEWER) return;

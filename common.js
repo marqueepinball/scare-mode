@@ -44,11 +44,27 @@ const SM = (() => {
   // their camera directly; the TV hub sends it the game state and heartbeat.
   const viewerId = `scaremode-${room}-viewer`;
 
-  /* Video quality for phone cameras: ?q=low (default) | med | high */
-  const Q = { low: [480, 360, 15, 350], med: [640, 480, 24, 700], high: [1280, 720, 30, 1500] };
-  const quality = Q[qs.get('q')] ? qs.get('q') : 'low';
-  const [qW, qH, qFps, qKbps] = Q[quality];
+  /* Video quality for phone cameras: ?q=low (default) | med | high | max.
+   * The playfield cam can also be changed live from the control page (via the TV). */
+  const Q = { low: [480, 360, 15, 350], med: [640, 480, 24, 700], high: [1280, 720, 30, 1500], max: [1920, 1080, 30, 3000] };
+  let quality = Q[qs.get('q')] ? qs.get('q') : 'low';
+  let [qW, qH, qFps, qKbps] = Q[quality];
   function videoSize() { return { width: { ideal: qW }, height: { ideal: qH }, frameRate: { ideal: qFps, max: qFps } }; }
+  function setQuality(q) {
+    if (!Q[q]) return false;
+    quality = q; [qW, qH, qFps, qKbps] = Q[q];
+    return true;
+  }
+  function getQuality() { return quality; }
+  function setSenderCap(snd) {
+    try {
+      const p = snd.getParameters();
+      if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+      p.encodings[0].maxBitrate = qKbps * 1000;
+      p.encodings[0].maxFramerate = qFps;
+      return snd.setParameters(p).catch(() => {});
+    } catch (e) {}
+  }
 
   /* Prefer H.264 so TV boxes can decode in hardware (VP8 is decoded in software). */
   function preferH264(sdp) {
@@ -81,13 +97,7 @@ const SM = (() => {
       const snd = pc && pc.getSenders && pc.getSenders().find(x => x.track && x.track.kind === 'video');
       if (snd) {
         clearInterval(t);
-        try {
-          const p = snd.getParameters();
-          if (!p.encodings || !p.encodings.length) p.encodings = [{}];
-          p.encodings[0].maxBitrate = qKbps * 1000;
-          p.encodings[0].maxFramerate = qFps;
-          snd.setParameters(p).catch(() => {});
-        } catch (e) {}
+        setSenderCap(snd);
       } else if (tries > 20) clearInterval(t);
     }, 500);
   }
@@ -146,8 +156,15 @@ const SM = (() => {
     // Re-send the camera (e.g. after switching cameras)
     function restream() { teardown(); connecting = false; tick(); }
 
+    // Re-apply the bitrate cap to the call that is already up (after a quality change)
+    function recap() {
+      const pc = call && call.peerConnection;
+      if (!pc || !pc.getSenders) return;
+      pc.getSenders().filter(x => x.track && x.track.kind === 'video').forEach(setSenderCap);
+    }
+
     start();
-    return { send, restream, isConnected: alive };
+    return { send, restream, recap, isConnected: alive };
   }
 
   /* Camera zoom: hardware zoom where the phone supports it (Chrome on Android),
@@ -206,6 +223,7 @@ const SM = (() => {
     return {
       send(m) { tv.send(m); viewer.send(m); },
       restream() { tv.restream(); viewer.restream(); },
+      recap() { tv.recap(); viewer.recap(); },
       isConnected: tv.isConnected,
     };
   }
@@ -215,5 +233,5 @@ const SM = (() => {
     return `${page}?${p.toString()}`;
   }
 
-  return { room, tvId, viewerId, peerOptions, client, cameraLinks, keepAwake, link, qs, zoomControl, videoSize, preferH264, quality };
+  return { room, tvId, viewerId, peerOptions, client, cameraLinks, keepAwake, link, qs, zoomControl, videoSize, preferH264, setQuality, getQuality, Q };
 })();
