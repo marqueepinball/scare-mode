@@ -31,7 +31,7 @@ textarea{font:inherit;width:100%;min-height:160px;padding:12px;border-radius:6px
 </div>
 
 <div class="card" id="idleCard">
-  <h2>Next game</h2>
+  <h2>Next turn</h2>
   <label>Tap a player</label>
   <input id="rFind" autocomplete="off" placeholder="Search entrants" class="hide">
   <div class="roster" id="roster"></div>
@@ -40,7 +40,7 @@ textarea{font:inherit;width:100%;min-height:160px;padding:12px;border-radius:6px
   <input id="name" autocomplete="off" placeholder="Dani R.">
   <label for="ini">Initials (up to 4)</label>
   <input id="ini" autocomplete="off" maxlength="4" placeholder="DNR" style="text-transform:uppercase">
-  <div class="row" style="margin-top:12px"><button class="go" id="start">Start game</button></div>
+  <div class="row" style="margin-top:12px"><button class="go" id="start">Start turn</button></div>
 </div>
 
 <div class="card hide" id="liveCard">
@@ -48,14 +48,14 @@ textarea{font:inherit;width:100%;min-height:160px;padding:12px;border-radius:6px
   <div class="now" id="nowName"></div>
   <div class="bpmline"><div class="big" id="bpm">--</div><div class="muted">BPM now · peak <b id="peak">--</b> · <span id="time">0:00</span></div></div>
   <div class="row" style="margin-top:12px">
-    <button class="cool" id="end">End game &amp; save</button>
+    <button class="cool" id="end">Stop turn &amp; save</button>
     <button id="cancel">Discard</button>
   </div>
 </div>
 
 <div class="card">
   <h2>Entrants</h2>
-  <p class="muted" style="margin:0 0 6px">One player per line. Add initials after a comma if you like, e.g. <b>Dani Rivera, DNR</b>. Saved on this phone for room <b id="room2"></b>.</p>
+  <p class="muted" style="margin:0 0 6px">One player per line. Add initials after a comma if you like, e.g. <b>Dani Rivera, DNR</b>. Saved on the TV for room <b id="room2"></b>, so players can pick their own name on the <a id="lPlay2">check-in page</a> (QR code on the TV between games). Names players type in are added here.</p>
   <label for="mpId">Import from Matchplay (tournament link or ID)</label>
   <div class="row"><input id="mpId" autocomplete="off" placeholder="app.matchplay.events/tournaments/123456"><button id="mpGo" style="flex:0 0 auto">Import</button></div>
   <details style="margin:6px 0 4px"><summary class="muted">Matchplay API token (only if import asks for one)</summary>
@@ -72,7 +72,8 @@ textarea{font:inherit;width:100%;min-height:160px;padding:12px;border-radius:6px
 
 <div class="card">
   <h2>Up next (shown on TV)</h2>
-  <div class="row"><input id="upNext" placeholder="OWL · KAT · RJS"><button id="saveNext" style="flex:0 0 auto">Set</button></div>
+  <div class="row"><input id="upNext" placeholder="OWL · KAT · RJS"><button id="saveNext" style="flex:0 0 auto">Set</button><button id="clearNext" style="flex:0 0 auto">Clear</button></div>
+  <p class="muted" style="margin:6px 0 0">Players join this line from the check-in page. Starting a turn takes that player off it. A player's turns within 15 minutes add up to one game.</p>
 </div>
 
 <div class="card">
@@ -98,7 +99,7 @@ textarea{font:inherit;width:100%;min-height:160px;padding:12px;border-radius:6px
   <div class="row" style="margin-top:10px"><button id="reloadTv">Reload TV page</button></div>
 </div>
 
-<p class="muted">Page links for this room: <a id="lFace">Face cam</a> · <a id="lField">Playfield cam</a> · <a id="lTv">TV display</a></p>
+<p class="muted">Page links for this room: <a id="lFace">Face cam</a> · <a id="lField">Playfield cam</a> · <a id="lTv">TV display</a> · <a id="lPlay">Player check-in</a></p>
 
 <script src="vendor/peerjs.min.js"></script>
 <script src="common.js"></script>
@@ -106,6 +107,7 @@ textarea{font:inherit;width:100%;min-height:160px;padding:12px;border-radius:6px
 const $ = id => document.getElementById(id);
 $('room').textContent = SM.room; $('room2').textContent = SM.room;
 $('lFace').href = SM.link('face.html'); $('lField').href = SM.link('field.html'); $('lTv').href = SM.link('display.html');
+$('lPlay').href = $('lPlay2').href = 'play.html?room=' + SM.room;
 const BK = 'sm-backup-' + SM.room;
 let S = null, synced = false, editing = false;
 function pill(el, ok, text) { el.className = 'pill ' + (ok ? 'ok' : 'bad'); el.querySelector('span').textContent = text; }
@@ -123,6 +125,7 @@ const link = SM.client({
       }
       synced = true;
       S = m.state; try { localStorage.setItem(BK, JSON.stringify(S)); } catch (e) {}
+      syncRoster();
       render(); live(m.live);
     } else if (m.t === 'live') live(m.live);
   }
@@ -166,6 +169,19 @@ function parseRoster(text) {
   });
   return out;
 }
+// The TV holds the shared list (players add themselves there). The first time we
+// meet a TV with no list, give it the one saved on this phone.
+let rosterPushed = false;
+function saveLocalRoster() { try { localStorage.setItem(RK, JSON.stringify(roster)); return true; } catch (e) { return false; } }
+function syncRoster() {
+  const tv = Array.isArray(S.roster) ? S.roster : null;
+  if (!tv) return; // older TV page without a shared list
+  if (!tv.length && roster.length && !rosterPushed) { rosterPushed = true; link.send({ t: 'roster', roster }); return; }
+  rosterPushed = true;
+  if (JSON.stringify(tv) === JSON.stringify(roster)) return;
+  roster = tv.map(p => ({ name: p.name, ini: p.ini || '' })); picked = -1; saveLocalRoster();
+  if (document.activeElement !== $('rText')) $('rText').value = rosterText();
+}
 const rosterText = () => roster.map(p => p.ini ? `${p.name}, ${p.ini}` : p.name).join('\n');
 function playedCount(p) {
   if (!S) return 0;
@@ -193,14 +209,16 @@ $('name').oninput = () => { if (picked >= 0) { picked = -1; renderRoster(); } };
 $('rText').value = rosterText();
 $('rSave').onclick = () => {
   roster = parseRoster($('rText').value); picked = -1;
-  try { localStorage.setItem(RK, JSON.stringify(roster)); $('rMsg').textContent = `Saved ${roster.length} entrant${roster.length === 1 ? '' : 's'}.`; }
-  catch (e) { $('rMsg').textContent = 'Could not save on this phone (private browsing?). The list works until you leave the page.'; }
+  link.send({ t: 'roster', roster }); rosterPushed = true;
+  $('rMsg').textContent = (saveLocalRoster() ? `Saved ${roster.length} entrant${roster.length === 1 ? '' : 's'}.` : 'Could not save on this phone (private browsing?).')
+    + (link.isConnected() ? ' Sent to the TV.' : ' Not connected to the TV yet: tap Save again once the TV pill is green.');
   $('rText').value = rosterText(); renderRoster();
 };
 $('rClear').onclick = () => {
   if (!confirm('Clear the whole entrant list?')) return;
   roster = []; picked = -1; $('rText').value = '';
   try { localStorage.removeItem(RK); } catch (e) {}
+  link.send({ t: 'roster', roster: [] });
   $('rMsg').textContent = 'List cleared.'; renderRoster();
 };
 renderRoster();
@@ -244,6 +262,7 @@ $('start').onclick = () => {
 $('end').onclick = () => link.send({ t: 'end' });
 $('cancel').onclick = () => { if (confirm('Discard this game without saving?')) link.send({ t: 'cancel' }); };
 $('saveNext').onclick = () => link.send({ t: 'settings', upNext: $('upNext').value.trim() });
+$('clearNext').onclick = () => { $('upNext').value = ''; link.send({ t: 'settings', upNext: '' }); };
 $('clear').onclick = () => { if (confirm('Clear every game from tonight? Download the CSV first if you need it.')) link.send({ t: 'clear' }); };
 $('testScare').onclick = () => link.send({ t: 'testScare' });
 $('reloadTv').onclick = () => link.send({ t: 'reload' });
