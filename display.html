@@ -290,7 +290,7 @@ body.seams #seams{display:block}
 
 <script src="vendor/peerjs.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script src="common.js"></script>
+<script src="common.js?v=13"></script>
 <script>
 (() => {
 const $ = id => document.getElementById(id);
@@ -410,7 +410,7 @@ function command(m) {
     case 'roster': S.roster = cleanRoster(m.roster); save(); break;
     case 'testScare': scare(30, (bpm || 80) + 30); break;
     case 'reload': location.reload(); break;
-    case 'fieldQ': if (SM.Q[m.v]) { S.fieldQ = m.v; save(); toField({ t: 'quality', v: m.v }); } break;
+    case 'fieldQ': if (['low', 'med', 'high', 'max'].includes(m.v)) { S.fieldQ = m.v; save(); toField({ t: 'quality', v: m.v }); } break;
   }
 }
 
