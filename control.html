@@ -86,14 +86,6 @@ textarea{font:inherit;width:100%;min-height:160px;padding:12px;border-radius:6px
 </div>
 
 <div class="card">
-  <h2>Playfield picture</h2>
-  <p class="muted" id="cropState" style="margin:0 0 10px">The TV finds the playfield by itself and shows only that.</p>
-  <div class="row"><button class="cool" id="cropFind">Find playfield again</button></div>
-  <div class="row" style="margin-top:8px"><button id="cropBig">Box bigger</button><button id="cropSmall">Box smaller</button></div>
-  <div class="row" style="margin-top:8px"><button id="cropToggle">Show whole picture</button></div>
-</div>
-
-<div class="card">
   <h2>Screen settings</h2>
   <label for="sEvent">Event title</label><input id="sEvent">
   <label for="sEyebrow">Line above title</label><input id="sEyebrow">
@@ -145,7 +137,6 @@ function live(L) {
   pill($('pFace'), L.face, L.face ? 'Face cam: live' : 'Face cam: off');
   pill($('pField'), L.field, L.field ? 'Playfield cam: live' : 'Playfield cam: off');
   $('bpm').textContent = L.bpm || '--';
-  cropLive(L.crop);
 }
 
 function render() {
@@ -275,19 +266,6 @@ $('clearNext').onclick = () => { $('upNext').value = ''; link.send({ t: 'setting
 $('clear').onclick = () => { if (confirm('Clear every game from tonight? Download the CSV first if you need it.')) link.send({ t: 'clear' }); };
 $('testScare').onclick = () => link.send({ t: 'testScare' });
 $('reloadTv').onclick = () => link.send({ t: 'reload' });
-let cropMode = 'auto';
-$('cropFind').onclick = () => link.send({ t: 'cropFind' });
-$('cropBig').onclick = () => link.send({ t: 'cropGrow', d: 0.03 });
-$('cropSmall').onclick = () => link.send({ t: 'cropGrow', d: -0.03 });
-$('cropToggle').onclick = () => link.send({ t: cropMode === 'off' ? 'cropOn' : 'cropOff' });
-function cropLive(c) {
-  if (!c) return;
-  cropMode = c.mode;
-  $('cropToggle').textContent = c.mode === 'off' ? 'Crop to playfield' : 'Show whole picture';
-  $('cropBig').disabled = $('cropSmall').disabled = !c.on;
-  $('cropState').textContent = c.mode === 'off' ? 'The TV shows the whole camera picture.'
-    : c.msg || (c.on ? 'The TV shows only the playfield.' : 'The TV shows the whole picture until it finds the playfield.');
-}
 ['sEvent', 'sEyebrow', 'sMachine', 'sPrizeHi', 'sPrizeLo'].forEach(id => { $(id).onfocus = () => editing = true; });
 $('saveSettings').onclick = () => {
   editing = false;

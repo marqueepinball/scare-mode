@@ -210,52 +210,10 @@ const SM = (() => {
     };
   }
 
-/* Auto-find: in a dark arcade the lit playfield is the biggest bright area in the picture.
-     Shrink the frame, keep the brighter pixels, take the biggest connected patch, then trim
-     rows/columns that are mostly dark (side rails, glare). Only a starting point: adjust by hand. */
-  function findPlayfield(src) {
-    const SW = src.videoWidth || src.width, SH = src.videoHeight || src.height;
-    const W = 120, H = Math.max(8, Math.round(W * SH / SW));
-    const c = document.createElement('canvas'); c.width = W; c.height = H;
-    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, W, H);
-    const px = g.getImageData(0, 0, W, H).data, N = W * H, lum = new Float32Array(N);
-    for (let i = 0; i < N; i++) {
-      const r = px[i * 4], gg = px[i * 4 + 1], b = px[i * 4 + 2];
-      lum[i] = 0.5 * (0.299 * r + 0.587 * gg + 0.114 * b) + 0.5 * Math.max(r, gg, b); // colour counts as lit too
-    }
-    // Otsu threshold
-    const hist = new Array(256).fill(0); for (let i = 0; i < N; i++) hist[Math.min(255, lum[i] | 0)]++;
-    let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
-    let sB = 0, wB = 0, best = 0, th = 60;
-    for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = N - wB; if (!wF) break; sB += t * hist[t]; const d = sB / wB - (sum - sB) / wF, v = wB * wF * d * d; if (v > best) { best = v; th = t; } }
-    let m = new Uint8Array(N); for (let i = 0; i < N; i++) m[i] = lum[i] > th ? 1 : 0;
-    // close small gaps (inserts, dark plastics): dilate twice, erode twice
-    const morph = (a, dil) => { const o = new Uint8Array(N); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let v = dil ? 0 : 1; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; const q = X < 0 || Y < 0 || X >= W || Y >= H ? (dil ? 0 : 1) : a[Y * W + X]; if (dil ? q : !q) v = dil ? 1 : 0; } o[y * W + x] = v; } return o; };
-    m = morph(morph(m, 1), 1); m = morph(morph(m, 0), 0);
-    // biggest connected patch
-    const lab = new Int32Array(N).fill(-1); let bestId = -1, bestN = 0; const stack = [];
-    for (let i = 0; i < N; i++) {
-      if (!m[i] || lab[i] >= 0) continue;
-      let n = 0; stack.push(i); lab[i] = i;
-      while (stack.length) { const j = stack.pop(); n++; const x = j % W, y = (j / W) | 0; [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= W || Y >= H) return; const k = Y * W + X; if (m[k] && lab[k] < 0) { lab[k] = i; stack.push(k); } }); }
-      if (n > bestN) { bestN = n; bestId = i; }
-    }
-    if (bestN < N * 0.08) return null;
-    // trim rows/columns where the patch covers less than a third of its own width/height
-    const rows = new Array(H).fill(0), cols = new Array(W).fill(0);
-    for (let i = 0; i < N; i++) if (lab[i] === bestId) { rows[(i / W) | 0]++; cols[i % W]++; }
-    const span = (a, len) => { const mx = Math.max(...a); let s = 0, e = len - 1; while (s < e && a[s] < mx / 3) s++; while (e > s && a[e] < mx / 3) e--; return [s, e + 1]; };
-    const [x1, x2] = span(cols, W), [y1, y2] = span(rows, H);
-    const pad = 0.015, r = n => Math.round(n * 1000) / 1000;
-    const x = Math.max(0, x1 / W - pad), y = Math.max(0, y1 / H - pad), w = Math.min(1, x2 / W + pad) - x, h = Math.min(1, y2 / H + pad) - y;
-    if (w < 0.15 || h < 0.15) return null;
-    return { x: r(x), y: r(y), w: r(w), h: r(h), ar: r(SW / SH) };
-  }
-
   function link(page) {
     const p = new URLSearchParams(location.search); p.set('room', room);
     return `${page}?${p.toString()}`;
   }
 
-  return { room, tvId, viewerId, peerOptions, client, cameraLinks, keepAwake, link, qs, zoomControl, videoSize, preferH264, quality, findPlayfield };
+  return { room, tvId, viewerId, peerOptions, client, cameraLinks, keepAwake, link, qs, zoomControl, videoSize, preferH264, quality };
 })();

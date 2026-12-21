@@ -163,8 +163,6 @@ body.s3 .spike{font-size:64px}
 body.s3 .pip{position:relative;left:auto;bottom:auto;width:auto;height:auto;flex:1;min-height:0;border:1px solid var(--line);border-radius:6px;box-shadow:none}
 body.s3 .pip.landscape{width:auto;height:auto}
 body.s3 .pip video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;background:#000}
-body.s3 .pip{overflow:hidden}
-.pip.cropped video{background:transparent}
 body.s3 .pip .osd{font-size:16px;top:12px;left:12px}
 body.s3 .pip .nosig{font-size:22px;letter-spacing:.3em}
 /* condensed leaderboards, side by side */
@@ -412,10 +410,6 @@ function command(m) {
     case 'roster': S.roster = cleanRoster(m.roster); save(); break;
     case 'testScare': scare(30, (bpm || 80) + 30); break;
     case 'reload': location.reload(); break;
-    case 'cropFind': cropMode = 'auto'; localStorage.setItem(CK('cropmode'), 'auto'); autoFind(true); break;
-    case 'cropOff': cropMode = 'off'; localStorage.setItem(CK('cropmode'), 'off'); cropMsg = 'Showing the whole picture.'; cropChanged(); break;
-    case 'cropOn': cropMode = 'auto'; localStorage.setItem(CK('cropmode'), 'auto'); cropMsg = ''; if (!autoCrop) autoFind(true); else cropChanged(); break;
-    case 'cropGrow': growCrop(Math.max(-0.1, Math.min(0.1, Number(m.d) || 0))); break;
   }
 }
 
@@ -484,115 +478,8 @@ function camTransform(role) {
   let sx = z, sy = z;
   if (role === 'face' && v.classList.contains('mirror')) sx = -sx;
   if (role === 'field') { if (fieldFlip === 'v' || fieldFlip === '180') sy = -sy; if (fieldFlip === 'h' || fieldFlip === '180') sx = -sx; }
-  if (role === 'field' && fieldCropBox()) { layoutFieldCrop(); return; }
-  if (role === 'field') clearFieldCrop();
   v.style.transform = sx === 1 && sy === 1 ? '' : `scale(${sx}, ${sy})`;
 }
-// Playfield crop: the TV shows only the playfield, as big as it fits. A box is {x,y,w,h} (0-1, in the
-// camera's own picture, before the flip) plus the picture's shape {ar}. The TV finds the box itself
-// from the video (Auto-find); the control page can find it again, make it bigger/smaller or turn it off.
-// Nothing to do on the playfield phone. The box replaces the digital zoom.
-// ?crop=off on the display URL ignores all of it. The stream viewer uses whatever box the TV uses.
-const CROP_OFF = SM.qs.get('crop') === 'off';
-const CK = k => 'sm-field-' + k + '-' + SM.room;
-const loadJ = k => { try { return JSON.parse(localStorage.getItem(CK(k)) || 'null'); } catch (e) { return null; } };
-const saveJ = (k, v) => { try { localStorage.setItem(CK(k), JSON.stringify(v)); } catch (e) {} };
-let cropMode = localStorage.getItem(CK('cropmode')) || 'auto'; // auto | off
-let autoCrop = loadJ('autocrop'), viewerCrop = null, cropMsg = '';
-function cleanBox(c) {
-  const ok = c && [c.x, c.y, c.w, c.h].every(n => typeof n === 'number' && n >= 0 && n <= 1) && c.w > 0.05 && c.h > 0.05;
-  return ok ? { x: c.x, y: c.y, w: Math.min(c.w, 1 - c.x), h: Math.min(c.h, 1 - c.y), ar: Number(c.ar) || 0 } : null;
-}
-function effectiveCrop() {
-  if (CROP_OFF) return null;
-  if (VIEWER) return viewerCrop;
-  if (cropMode === 'off') return null;
-  return autoCrop;
-}
-function cropChanged() {
-  camTransform('field');
-  toViewers({ t: 'fieldCrop', v: effectiveCrop() });
-}
-// The box only applies to a picture of the same shape it was found on (not after the phone turns sideways).
-function fieldCropBox() {
-  const v = $('fieldVid'), c = effectiveCrop();
-  if (!c || !v.videoWidth || !v.videoHeight) return null;
-  const ar = v.videoWidth / v.videoHeight;
-  if (c.ar && Math.abs(ar - c.ar) / c.ar > 0.08) return null;
-  return c;
-}
-// Auto-find on the TV: look at a few frames a moment apart and take the middle answer,
-// so one flash of the lights can't throw it off. If nothing sensible is found, show the whole
-// picture and try again a bit later (lights may still be off).
-let finding = false, findTries = 0, findTimer = 0;
-async function autoFind(force) {
-  if (VIEWER || CROP_OFF || finding) return;
-  const v = $('fieldVid');
-  if (!v.videoWidth) return;
-  const ar = Math.round(v.videoWidth / v.videoHeight * 1000) / 1000;
-  if (!force && autoCrop && Math.abs(ar - autoCrop.ar) / ar <= 0.08) return; // already have one for this picture
-  finding = true; clearTimeout(findTimer); cropMsg = 'Looking for the playfield...';
-  const got = [];
-  for (let i = 0; i < 5; i++) {
-    if (i) await new Promise(r => setTimeout(r, 700));
-    if (!v.videoWidth) break;
-    try { const b = SM.findPlayfield(v); if (b) got.push(b); } catch (e) { console.warn('autofind', e); }
-  }
-  finding = false;
-  const mid = k => { const a = got.map(b => b[k]).sort((p, q) => p - q); return a[a.length >> 1]; };
-  const box = got.length >= 3 ? cleanBox({ x: mid('x'), y: mid('y'), w: mid('w'), h: mid('h'), ar }) : null;
-  if (box && box.w * box.h < 0.9) {
-    autoCrop = box; findTries = 0; saveJ('autocrop', autoCrop);
-    cropMsg = `Found the playfield (${Math.round(box.w * 100)}% × ${Math.round(box.h * 100)}% of the picture).`;
-  } else {
-    autoCrop = null; saveJ('autocrop', null);
-    cropMsg = box ? 'The playfield fills the picture already: showing all of it.' : 'Could not find the playfield: showing the whole picture. Trying again shortly.';
-    if (!box && ++findTries < 20) findTimer = setTimeout(() => autoFind(true), 15000);
-  }
-  cropChanged();
-}
-// Control page: make the box a bit bigger or smaller on every side.
-function growCrop(d) {
-  const c = effectiveCrop(); if (!c) return;
-  const x = Math.max(0, c.x - d), y = Math.max(0, c.y - d);
-  const b = cleanBox({ x, y, w: Math.min(1, c.x + c.w + d) - x, h: Math.min(1, c.y + c.h + d) - y, ar: c.ar });
-  if (!b) return;
-  autoCrop = b; saveJ('autocrop', b);
-  cropMsg = `Playfield box ${Math.round(b.w * 100)}% × ${Math.round(b.h * 100)}% of the picture.`;
-  cropChanged();
-}
-function cropInfo() {
-  const c = effectiveCrop();
-  return { mode: CROP_OFF ? 'off' : cropMode, on: !!fieldCropBox(), msg: cropMsg };
-}
-function clearFieldCrop() {
-  const st = $('fieldVid').style;
-  ['left', 'top', 'width', 'height', 'right', 'bottom', 'objectFit', 'transformOrigin'].forEach(k => st[k] = '');
-  $('pip').classList.remove('cropped');
-}
-function layoutFieldCrop() {
-  const v = $('fieldVid'), box = $('pip'), c = fieldCropBox();
-  const CW = box.clientWidth, CH = box.clientHeight, VW = v.videoWidth, VH = v.videoHeight;
-  if (!c || !CW || !CH) return;
-  const flipV = fieldFlip === 'v' || fieldFlip === '180', flipH = fieldFlip === 'h' || fieldFlip === '180';
-  // where the box lands once the picture is flipped
-  const x = flipH ? 1 - c.x - c.w : c.x, y = flipV ? 1 - c.y - c.h : c.y;
-  const s = Math.min(CW / (c.w * VW), CH / (c.h * VH));
-  const W = VW * s, H = VH * s;
-  const st = v.style;
-  st.objectFit = 'fill'; st.right = st.bottom = 'auto';
-  st.width = W + 'px'; st.height = H + 'px';
-  st.left = ((CW - c.w * W) / 2 - x * W) + 'px';
-  st.top = ((CH - c.h * H) / 2 - y * H) + 'px';
-  st.transformOrigin = '50% 50%';
-  st.transform = flipV || flipH ? `scale(${flipH ? -1 : 1}, ${flipV ? -1 : 1})` : '';
-  box.classList.add('cropped');
-}
-// Look again once each time the TV page loads (the stored box shows meanwhile); after that only on a new picture shape.
-let foundThisLoad = false;
-$('fieldVid').addEventListener('loadeddata', () => setTimeout(() => { autoFind(!foundThisLoad); foundThisLoad = true; }, 2500));
-['loadedmetadata', 'resize'].forEach(e => $('fieldVid').addEventListener(e, () => camTransform('field')));
-addEventListener('resize', () => camTransform('field'));
 camTransform('field');
 
 const netBanner = document.createElement('div');
@@ -617,7 +504,6 @@ function startPeer() {
     conn.on('open', () => {
       conns.set(conn, { role, lastSeen: Date.now() });
       if (STATE_ROLES.includes(role)) conn.send({ t: 'state', state: S, live: liveInfo() });
-      if (role === 'viewer' && !VIEWER) conn.send({ t: 'fieldCrop', v: effectiveCrop() });
     });
     conn.on('data', m => {
       const info = conns.get(conn); if (info) info.lastSeen = Date.now();
@@ -651,7 +537,7 @@ startPeer();
 
 function liveInfo() {
   const now = Date.now();
-  return { bpm: hrFresh() ? bpm : null, face: now - linkSeen.face < 7000 && !!calls.face, field: now - linkSeen.field < 7000 && !!calls.field, band: hrFresh(), crop: VIEWER ? null : cropInfo() };
+  return { bpm: hrFresh() ? bpm : null, face: now - linkSeen.face < 7000 && !!calls.face, field: now - linkSeen.field < 7000 && !!calls.field, band: hrFresh() };
 }
 function broadcast() {
   if (VIEWER) return;
@@ -680,7 +566,6 @@ if (VIEWER) {
       } else if (m.t === 'hr') { const v = Math.round(m.bpm); if (v > 25 && v < 250) { bpm = v; lastHr = Date.now(); } }
       else if (m.t === 'live' && m.live && !m.live.band) lastHr = 0;
       else if (m.t === 'scare') scareFlash(m.amt);
-      else if (m.t === 'fieldCrop') { viewerCrop = cleanBox(m.v); camTransform('field'); }
     },
   });
 }
