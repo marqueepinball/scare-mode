@@ -128,6 +128,7 @@ footer .lab{font-family:var(--font-num);font-weight:900;font-size:28px;letter-sp
 .qr .code svg,.qr .code img{width:200px;height:200px;display:block}
 .qr b{font-family:var(--font-num);font-weight:900;font-size:30px;letter-spacing:.06em;text-transform:uppercase;color:var(--bone)}
 .qr span{font-size:17px;letter-spacing:.14em;text-transform:uppercase;color:var(--ash)}
+.qr .txt{display:flex;flex-direction:column;align-items:center;gap:10px}
 .qr.hide{display:none}
 #roomtag{position:absolute;right:44px;bottom:6px;font-family:var(--font-mono);font-size:16px;color:#8a7f8f;letter-spacing:.1em}
 /* ===== Three-screen wall (?screens=3): one 1920x1080 image split across three stitched screens.
@@ -187,6 +188,16 @@ body.s3.tall .s3right{grid-area:2/3/4/4;display:flex;flex-direction:column;gap:2
 body.s3.tall .heart{flex:1}
 body.s3.tall .heart .sub,body.s3.tall .heart .hist{display:none}
 body.s3.tall .heart .stats{margin-top:auto}
+/* right screen: heartbeat above, scan-to-play QR at the bottom */
+body.s3:not(.tall) .s3right{grid-area:2/3/4/4;display:flex;flex-direction:column;gap:24px;min-height:0}
+body.s3:not(.tall) .heart{flex:1;min-height:0}
+body.s3:not(.tall) .heart .sub,body.s3:not(.tall) .heart .hist{display:none}
+body.s3:not(.tall) .heart .stats{margin-top:auto}
+body.s3 .s3right .qr{position:static;flex:none;flex-direction:row;align-items:center;gap:26px;padding:16px 22px;box-shadow:none}
+body.s3 .s3right .qr .code svg,body.s3 .s3right .qr .code img{width:180px;height:180px}
+body.s3 .s3right .qr b{font-size:40px;line-height:1}
+body.s3 .s3right .qr span{font-size:18px}
+body.s3 .s3right .qr .txt{align-items:flex-start}
 #seams{position:absolute;inset:0;pointer-events:none;z-index:50;display:none}
 #seams i{position:absolute;top:0;bottom:0;width:2px;background:#0ff;opacity:.8}
 body.seams #seams{display:block}
@@ -237,7 +248,7 @@ body.seams #seams{display:block}
         <div class="nosig">NO SIGNAL</div>
         <div class="osd">CAM 2 · PLAYFIELD</div>
       </div>
-      <div class="qr hide" id="qr"><div class="code" id="qrCode"></div><b>Scan to play</b><span>Pick your name</span></div>
+      <div class="qr hide" id="qr"><div class="code" id="qrCode"></div><div class="txt"><b>Scan to play</b><span>Pick your name</span></div></div>
       <div class="spike" id="spike">+30 BPM!</div>
       <div class="nameplate">
         <div class="who"><span id="whoLabel">Scare Mode</span><b id="whoName">Waiting for player</b></div>
@@ -304,6 +315,8 @@ if (S3) {
     const right = mk('s3right'); right.append(heart, leaders); main.appendChild(right);
   } else {
     const left = mk('s3left'); left.append($('pip'), leaders); main.prepend(left);
+    // Scan-to-play QR sits at the bottom of the right screen, under the heartbeat.
+    const right = mk('s3right'); right.append(heart, $('qr')); main.appendChild(right);
   }
   if (SM.qs.get('seams') === '1') {
     document.body.classList.add('seams');
@@ -609,7 +622,7 @@ function renderAll() {
   renderBoard($('hiBoard'), false); renderBoard($('loBoard'), true);
   const c = S.current;
   $('cam').classList.toggle('idle', !c);
-  $('qr').classList.toggle('hide', !!c || !SHOW_QR || !$('qrCode').firstChild);
+  $('qr').classList.toggle('hide', (!!c && !S3QR) || !SHOW_QR || !$('qrCode').firstChild);
   if (c) {
     $('whoLabel').textContent = 'Now playing' + (c.ball > 1 ? ' · Turn ' + c.ball : '');
     $('whoName').innerHTML = esc(c.name || c.ini) + (c.name && c.ini ? `<i>${esc(c.ini)}</i>` : '');
@@ -623,7 +636,8 @@ function renderAll() {
   }
   $('log').innerHTML = S.log.length ? S.log.map(e => `<span>${esc(e.ts)} · <b>${esc(e.who)}</b> · Spike <i>+${e.amt}</i> → ${e.bpm} bpm</span>`).join('') : '<span>Waiting for the first scare…</span>';
 }
-/* Player check-in QR code, shown between games. Hide it with ?qr=0 (the stream viewer hides it by default). */
+/* Player check-in QR code, shown between games (always, on the three-screen wall's right screen). Hide it with ?qr=0 (the stream viewer hides it by default). */
+const S3QR = S3 && SM.qs.get('tall') !== '1';
 const SHOW_QR = SM.qs.get('qr') ? SM.qs.get('qr') !== '0' : !VIEWER;
 function playUrl() {
   const u = new URL('play.html', location.href); u.search = '';
